@@ -25,7 +25,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     "youtube-shorts": {
         "label":            "YouTube Shorts",
         "content_type":     "Short-form video",
-        "default_series":   "Shorts",
+        "default_series":   "YouTube Short",
         "default_priority": "Medium",
         "orientation":      "vertical",
         "max_duration_min": 1,
@@ -34,7 +34,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     "tiktok": {
         "label":            "TikTok",
         "content_type":     "Short-form video",
-        "default_series":   "Shorts",
+        "default_series":   "YouTube Short",
         "default_priority": "Medium",
         "orientation":      "vertical",
         "max_duration_min": 10,
@@ -43,7 +43,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     "instagram": {
         "label":            "Instagram",
         "content_type":     "Post / Reel",
-        "default_series":   "IG Content",
+        "default_series":   "Social Post",
         "default_priority": "Low",
         "orientation":      "square or vertical",
         "max_duration_min": 1,
@@ -52,7 +52,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     "twitter": {
         "label":            "X / Twitter",
         "content_type":     "Post",
-        "default_series":   "Social",
+        "default_series":   "Social Post",
         "default_priority": "Low",
         "orientation":      None,
         "max_duration_min": None,
@@ -61,7 +61,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
     "threads": {
         "label":            "Threads",
         "content_type":     "Post",
-        "default_series":   "Social",
+        "default_series":   "Social Post",
         "default_priority": "Low",
         "orientation":      None,
         "max_duration_min": None,
