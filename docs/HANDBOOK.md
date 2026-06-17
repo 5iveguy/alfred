@@ -442,6 +442,7 @@ alfred perf              # benchmark key commands and report grades — shows DB
 ```bash
 alfred project-add
 alfred project-list [--area ops] [--tag content] [--status active|paused|done|archived]
+alfred project         # alias for project-list — same flags
 alfred project-show   <id>      # includes scheduled, SHA256 fingerprint
 alfred project-update <id>      # fields: name, area, tags, priority, status, scheduled
 alfred project-done   <id>
@@ -453,6 +454,7 @@ alfred project-delete <id>
 ```bash
 alfred task-add
 alfred task-list   [--area ops] [--tag X] [--all]   # linear list — stable columns, state label
+alfred task        [--area ops] [--tag X] [--all]   # alias for task-list
 alfred task-board  [--area ops] [--tag X]            # grouped board: OPEN / IN PROGRESS / WAITING / BLOCKED
 alfred task-active [--area ops] [--tag X]            # alias for task-board
 alfred task-show   <id>                              # full detail — status, scheduled, deadline, fingerprint
@@ -483,6 +485,7 @@ Link content items to projects via tags rather than a separate project hierarchy
 # Content pipeline items / episodes
 alfred content-add
 alfred content-list [--area X] [--status X]
+alfred content         # alias for content-list — same flags
 alfred content-show   <id>      # includes scheduled, deadline
 alfred content-update <id>      # fields: title, type, status, priority, scheduled, deadline
 alfred content-delete <id>
@@ -531,6 +534,12 @@ alfred prompt-show   <id>
 alfred prompt-update <id>
 alfred prompt-delete <id>
 ```
+
+### Filter flags (project-list, content-list, task-list, task-board, task-active, memory-list, prompt-list)
+
+- `--area` is validated against the standard area list (`alfred area-list`). An unknown area exits with an error and a did-you-mean suggestion instead of silently returning an empty list.
+- `--tag` stays free-form (substring match) — no validation.
+- `--ops` is a shortcut for `--area ops`; `--youtube` is a shortcut for `--tag youtube`. Combining a shortcut with a conflicting explicit `--area`/`--tag` value is an error.
 
 ### Agents
 
