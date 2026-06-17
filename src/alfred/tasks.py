@@ -24,13 +24,16 @@ import sqlite3
 from datetime import date
 
 from .helpers import (
-    ask, ask_clearable, ask_area, ask_tags, ask_multiline,
-    ask_priority, ask_pinned, format_tags, format_tags_display,
+    ask, ask_clearable, ask_tags, ask_multiline,
+    ask_text, ask_optional_text, ask_choice,
+    ask_pinned, format_tags, format_tags_display,
     record_hash,
     confirm_delete, print_summary, PRIORITY_ORDER,
+    VALID_AREAS, VALID_PRIORITIES,
 )
 
 _BOARD_GROUPS = ["OPEN", "IN PROGRESS", "WAITING", "BLOCKED"]
+_VALID_STATUSES = ["open", "done"]
 
 
 # ── Display-state helpers ─────────────────────────────────────────────────────
@@ -107,19 +110,16 @@ def _render_row(row: sqlite3.Row, today: str, *, show_state: bool = True) -> Non
 
 def add_task(conn: sqlite3.Connection) -> None:
     print("=== Add Task ===")
-    title = ask("Task")
-    if not title:
-        print("Task title is required.")
-        return
-    area     = ask_area("ops")
-    tags     = ask_tags("")
-    priority = ask_priority("medium")
-    pinned   = ask_pinned(False)
-    scheduled = ask("Scheduled (YYYY-MM-DD, blank for none)", "")
-    due_date  = ask("Deadline (YYYY-MM-DD, blank for none)", "")
-    notes    = ask_multiline("Notes")
+    title     = ask_text("Title", required=True)
+    area      = ask_choice("Area", VALID_AREAS, default="ops")
+    priority  = ask_choice("Priority", list(VALID_PRIORITIES), default="medium")
+    tags      = ask_tags("")
+    scheduled = ask_optional_text("Scheduled (YYYY-MM-DD)")
+    due_date  = ask_optional_text("Deadline (YYYY-MM-DD)")
+    notes     = ask_multiline("Notes")
+    pinned    = ask_pinned(False)
     project_id: int | None = None
-    p = ask("Project ID (blank for none)", "")
+    p = ask_optional_text("Project ID (blank for none)")
     if p.isdigit():
         project_id = int(p)
     conn.execute(
@@ -277,11 +277,11 @@ def update_task(conn: sqlite3.Connection, task_id: int) -> None:
         ("Notes",     row["notes"] or ""),
     ])
     new_pinned   = ask_pinned(bool(row["pinned"]))
-    new_priority = ask_priority(row["priority"] or "medium")
-    new_status   = ask("  Status (open/done)", row["status"])
+    new_priority = ask_choice("Priority", list(VALID_PRIORITIES), default=row["priority"] or "medium")
+    new_status   = ask_choice("Status", _VALID_STATUSES, default=row["status"])
     new_sched    = ask_clearable("  Scheduled (YYYY-MM-DD)", row["scheduled"] or "")
     new_due      = ask_clearable("  Deadline (YYYY-MM-DD)", row["due_date"] or "")
-    new_area     = ask_area(row["area"] or "ops")
+    new_area     = ask_choice("Area", VALID_AREAS, default=row["area"] or "ops")
     new_tags     = ask_tags(row["tags"] or "")
     new_title    = ask("  Title", row["title"])
     new_notes = (

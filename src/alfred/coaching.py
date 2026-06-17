@@ -21,7 +21,10 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from .helpers import format_tags, format_tags_display, record_hash
+from .helpers import (
+    format_tags, format_tags_display, record_hash,
+    ask_choice, ask_text, ask_optional_text,
+)
 from .theme import YELLOW, DIM, col, severity_color
 
 DOMAIN_DEFAULT_AREA = {
@@ -39,6 +42,8 @@ DOMAIN_BASE_TAG = {
     "sales": "sales-coaching",
     "business": "business-coaching",
 }
+
+DOMAIN_CHOICES = list(DOMAIN_DEFAULT_AREA.keys())
 
 # domain -> weakness theme slug -> taskify task prefix + extra tags
 DOMAIN_THEME_MAPS = {
@@ -121,6 +126,8 @@ def _read_activity(args) -> str | None:
 
 def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
     print("=== Log Coaching Session ===")
+
+    domain = args.domain or ask_choice("Domain", DOMAIN_CHOICES)
     source_kind, source_ref = _resolve_source(args)
 
     activity = None
@@ -129,10 +136,10 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
         if activity is None and args.activity_file:
             return  # missing activity file already reported
 
-    subject      = args.incident or args.scan_target or "general"
+    subject      = args.incident or args.scan_target or ask_text("Subject", required=True)
+    notes        = args.notes if args.notes is not None else ask_optional_text("Notes")
     session_date = date.today().isoformat()
 
-    domain   = args.domain
     area     = DOMAIN_DEFAULT_AREA[domain]
     base_tag = DOMAIN_BASE_TAG[domain]
 
@@ -146,8 +153,8 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
     prompt_text_parts = [f"domain={domain}", f"source={source_kind}:{source_ref or '—'}"]
     if args.files:
         prompt_text_parts.append(f"files={args.files}")
-    if args.notes:
-        prompt_text_parts.append(f"notes={args.notes}")
+    if notes:
+        prompt_text_parts.append(f"notes={notes}")
     if activity:
         prompt_text_parts.append(f"--- activity ---\n{activity}")
     prompt_text = "\n".join(prompt_text_parts)
@@ -170,7 +177,7 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
                    'not-taskified', ?, ?, ?,
                    'medium', 0)""",
         (label, domain, area, tags, source_kind, source_ref, subject,
-         prompt_run_id, session_date, args.notes),
+         prompt_run_id, session_date, notes),
     )
     coaching_id = cursor.lastrowid
     conn.commit()

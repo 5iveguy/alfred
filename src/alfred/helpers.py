@@ -16,6 +16,10 @@ Scoring:
 
 Functions:
   ask()                 — single-line prompt with optional default
+  ask_text()            — single-line prompt, optionally required (reprompts until non-empty)
+  ask_optional_text()   — single-line optional prompt
+  ask_choice()          — numbered-choice prompt, accepts number or exact text
+  ask_yes_no()          — generic yes/no prompt
   ask_clearable()       — prompt where '-' clears an optional field
   ask_area()            — validates single-slug primary area
   ask_tags()            — collects comma-separated secondary tags
@@ -131,6 +135,67 @@ def ask_clearable(prompt_text: str, current: str = "") -> str:
     if value == "-":
         return ""
     return value if value else current
+
+
+def ask_text(prompt_text: str, default: str | None = None, required: bool = False) -> str:
+    """Single-line prompt. Loops until non-empty when required=True."""
+    while True:
+        suffix = f" [{default}]: " if default else ": "
+        value = input(prompt_text + suffix).strip()
+        if not value:
+            value = default or ""
+        if required and not value:
+            print("  This field is required.")
+            continue
+        return value
+
+
+def ask_optional_text(prompt_text: str, default: str | None = None) -> str:
+    """Single-line optional prompt. Blank returns default (or "")."""
+    return ask_text(prompt_text, default=default, required=False)
+
+
+def ask_choice(prompt_text: str, options: list[str], default: str | None = None) -> str:
+    """
+    Numbered-choice prompt. Accepts a number (1-based) or an exact
+    case-insensitive text match. Enter selects default if given.
+    Reprompts on invalid input instead of falling through.
+    """
+    for i, opt in enumerate(options, start=1):
+        marker = " (default)" if opt == default else ""
+        print(f"  {i}. {opt}{marker}")
+    while True:
+        suffix = f" [{default}]: " if default else ": "
+        raw = input(prompt_text + suffix).strip()
+        if not raw:
+            if default is not None:
+                return default
+            print("  Please select an option.")
+            continue
+        if raw.isdigit():
+            idx = int(raw) - 1
+            if 0 <= idx < len(options):
+                return options[idx]
+            print(f"  Enter a number between 1 and {len(options)}.")
+            continue
+        for opt in options:
+            if raw.lower() == opt.lower():
+                return opt
+        print(f"  '{raw}' is not valid. Choose a number or one of: {', '.join(options)}")
+
+
+def ask_yes_no(prompt_text: str, default: bool | None = None) -> bool:
+    """Generic yes/no prompt. Reprompts on invalid input."""
+    suffix = " (y/n) [y]: " if default is True else (" (y/n) [n]: " if default is False else " (y/n): ")
+    while True:
+        raw = input(prompt_text + suffix).strip().lower()
+        if not raw and default is not None:
+            return default
+        if raw in ("y", "yes"):
+            return True
+        if raw in ("n", "no"):
+            return False
+        print("  Please answer y or n.")
 
 
 # ── Area helpers ──────────────────────────────────────────────────────────────

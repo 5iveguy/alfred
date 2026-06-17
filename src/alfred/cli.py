@@ -525,7 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ── Coaching ──────────────────────────────────────────────────────────────
     cr = sub.add_parser("coaching-run", help="[Coaching] Log a coaching session")
-    cr.add_argument("--domain", required=True, choices=["cyber", "marketing", "paid-ads", "sales", "business"], help="Coaching domain")
+    cr.add_argument("--domain", default=None, choices=["cyber", "marketing", "paid-ads", "sales", "business"], help="Coaching domain")
     cr.add_argument("--incident", default=None, help="Related Ronin incident ID (e.g. INC014)")
     cr.add_argument("--scan-target", dest="scan_target", default=None, help="Related Ronin scan target")
     cr.add_argument("--files", default=None, help="Comma-separated file paths reviewed in this session")
