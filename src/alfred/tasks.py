@@ -31,6 +31,10 @@ from .helpers import (
     confirm_delete, print_summary, PRIORITY_ORDER,
     VALID_AREAS, VALID_PRIORITIES,
 )
+from .theme import (
+    RST, YELLOW, DIM, RED, ORANGE, CYAN,
+    col, status_color, priority_color,
+)
 
 _BOARD_GROUPS = ["OPEN", "IN PROGRESS", "WAITING", "BLOCKED"]
 _VALID_STATUSES = ["open", "done"]
@@ -67,6 +71,24 @@ def _trunc(text: str, width: int) -> str:
     return text[:width - 1] + "…"
 
 
+# ── Theme helpers for task display ───────────────────────────────────────────
+
+def _state_code(state: str) -> str:
+    s = state.upper()
+    if s in ("BLOCKED",):            return RED
+    if s in ("DONE",):               return DIM
+    if s in ("DELEGATED", "WAITING"): return CYAN
+    if s == "IN PROGRESS":           return YELLOW
+    return ""  # OPEN — no color (terminal default)
+
+def _pri_code(p: str | None) -> str:
+    v = (p or "").lower()
+    if v == "critical":  return RED
+    if v == "high":      return ORANGE
+    if v == "medium":    return YELLOW
+    return ""
+
+
 # ── Task row renderer (shared between list and board) ─────────────────────────
 
 def _render_row(row: sqlite3.Row, today: str, *, show_state: bool = True) -> None:
@@ -93,11 +115,14 @@ def _render_row(row: sqlite3.Row, today: str, *, show_state: bool = True) -> Non
         elif row["due_date"] == today:
             due_str = " !TODAY"
 
+    due_colored = col(due_str, RED if "!OVERDUE" in due_str else (ORANGE if "!TODAY" in due_str else ""))
+    pri_colored = col(pri_col, _pri_code(row["priority"]))
     if show_state:
-        state_col = f"[{state}]".ljust(14)
-        print(f"{state_col}  {pin_mark}{dlg_mark}  {id_col}  {title_col}  {area_col}  {pri_col}{tags_str}{due_str}".rstrip())
+        state_plain = f"[{state}]".ljust(14)
+        state_col   = col(state_plain, _state_code(state))
+        print(f"{state_col}  {pin_mark}{dlg_mark}  {id_col}  {title_col}  {area_col}  {pri_colored}{tags_str}{due_colored}".rstrip())
     else:
-        print(f"  {pin_mark}{dlg_mark}  {id_col}  {title_col}  {area_col}  {pri_col}{tags_str}{due_str}".rstrip())
+        print(f"  {pin_mark}{dlg_mark}  {id_col}  {title_col}  {area_col}  {pri_colored}{tags_str}{due_colored}".rstrip())
 
     if row["notes"]:
         first = _trunc(row["notes"].splitlines()[0].strip(), 68)
@@ -165,7 +190,7 @@ def list_tasks(
         PRIORITY_ORDER.get(r["priority"] or "medium", 2),
         r["due_date"] or "9999",
     ))
-    print("=== Tasks ===" if all_tasks else "=== Open Tasks ===")
+    print(col("=== Tasks ===" if all_tasks else "=== Open Tasks ===", YELLOW))
     for row in rows:
         _render_row(row, today, show_state=True)
 
@@ -210,12 +235,12 @@ def board_tasks(
     for bucket in _BOARD_GROUPS:
         groups[bucket].sort(key=sort_key)
 
-    print("=== Task Board ===")
+    print(col("=== Task Board ===", YELLOW))
     for bucket in _BOARD_GROUPS:
         group = groups[bucket]
         if not group:
             continue
-        print(f"\n{bucket} ({len(group)})")
+        print(f"\n{col(bucket, _state_code(bucket) or DIM)} ({len(group)})")
         for row in group:
             _render_row(row, today, show_state=False)
 
@@ -231,28 +256,28 @@ def show_task(conn: sqlite3.Connection, task_id: int) -> None:
     if not row:
         print(f"Task {task_id} not found.")
         return
-    print(f"=== Task [{row['id']}] ===")
+    print(col(f"=== Task [{row['id']}] ===", YELLOW))
     if row["pinned"]:
         print("  📌 PINNED")
-    print(f"  Task     : {row['title']}")
-    print(f"  Status   : {row['status']}")
+    print(f"  {col('Task     :', DIM)} {row['title']}")
+    print(f"  {col('Status   :', DIM)} {status_color(row['status'])}")
     if row["scheduled"]:
-        print(f"  Scheduled: {row['scheduled']}")
+        print(f"  {col('Scheduled:', DIM)} {row['scheduled']}")
     if row["due_date"]:
-        print(f"  Deadline : {row['due_date']}")
-    print(f"  Priority : {row['priority'] or 'medium'}")
-    print(f"  Area     : {row['area'] or '—'}")
+        print(f"  {col('Deadline :', DIM)} {row['due_date']}")
+    print(f"  {col('Priority :', DIM)} {priority_color(row['priority'] or 'medium')}")
+    print(f"  {col('Area     :', DIM)} {row['area'] or '—'}")
     if format_tags(row["tags"]):
-        print(f"  Tags     : {format_tags(row['tags'])}")
+        print(f"  {col('Tags     :', DIM)} {format_tags(row['tags'])}")
     if row["project_name"]:
-        print(f"  Project  : {row['project_name']}")
+        print(f"  {col('Project  :', DIM)} {row['project_name']}")
     if row["done_at"]:
-        print(f"  Done     : {row['done_at']}")
+        print(f"  {col('Done     :', DIM)} {row['done_at']}")
     fp = record_hash({"id": row["id"], "title": row["title"], "status": row["status"], "created_at": row["created_at"], "notes": row["notes"]})
-    print(f"\n  Created     : {_ts(row['created_at'])}")
-    print(f"  Fingerprint : {fp[:24]}…{fp[-8:]}")
+    print(f"\n  {col('Created     :', DIM)} {col(_ts(row['created_at']), DIM)}")
+    print(f"  {col('Fingerprint :', DIM)} {col(f'{fp[:24]}…{fp[-8:]}', DIM)}")
     if row["notes"]:
-        print(f"\n  Notes:\n{_indent(row['notes'])}")
+        print(f"\n  {col('Notes:', DIM)}\n{_indent(row['notes'])}")
 
 
 def update_task(conn: sqlite3.Connection, task_id: int) -> None:
