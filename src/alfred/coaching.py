@@ -1,13 +1,17 @@
 """
 coaching.py — Alfred v1 coaching session tracking.
 
-Phase 1A: cyber domain only. Sessions are operator-invoked (no background
-capture) and link to a prompt_runs row that holds the raw captured context.
-Hermes scoring (score_overall, severity, findings, weakness_themes, etc.)
-is not implemented yet — those fields stay empty until a later phase, so
+Multi-domain evaluation engine (cyber, marketing, paid-ads, sales, business).
+Sessions are operator-invoked (no background capture) and link to a
+prompt_runs row that holds the raw captured context. Hermes scoring
+(score_overall, severity, findings, weakness_themes, etc.) is not
+implemented yet — those fields stay empty until a later phase, so
 coaching-taskify has nothing to act on until weakness_themes is populated.
-coaching-taskify --apply is a safe placeholder in this phase; it does not
-create tasks yet.
+
+coaching-taskify --apply creates normal Alfred tasks from a session's
+weakness_themes (area is domain-dependent, see DOMAIN_DEFAULT_AREA) and is
+idempotent: once applied, re-running --apply reports the previously
+created task ids instead of writing again.
 
 Commands: coaching-run, coaching-list, coaching-show, coaching-taskify
 """
@@ -20,16 +24,71 @@ from pathlib import Path
 from .helpers import format_tags, format_tags_display, record_hash
 from .theme import YELLOW, DIM, col, severity_color
 
-_DEFAULT_TAGS = "coaching,cyber-coaching"
-
-# weakness theme slug -> proposed task title prefix
-_TASKIFY_PREFIXES = {
-    "playbook-gap":           "Document",
-    "visibility-gap":         "Harden",
-    "containment-gap":        "Fix",
-    "drill-required":         "Drill",
-    "false-positive-review":  "Review",
+DOMAIN_DEFAULT_AREA = {
+    "cyber": "ronin",
+    "marketing": "ops",
+    "paid-ads": "ops",
+    "sales": "ops",
+    "business": "ops",
 }
+
+DOMAIN_BASE_TAG = {
+    "cyber": "cyber-coaching",
+    "marketing": "marketing-coaching",
+    "paid-ads": "paid-ads-coaching",
+    "sales": "sales-coaching",
+    "business": "business-coaching",
+}
+
+# domain -> weakness theme slug -> taskify task prefix + extra tags
+DOMAIN_THEME_MAPS = {
+    "cyber": {
+        "playbook-gap":      {"prefix": "Review",     "tags": ["process-fix", "playbook-gap"]},
+        "visibility-gap":    {"prefix": "Harden",      "tags": ["hardening", "visibility-gap"]},
+        "triage-gap":        {"prefix": "Improve",     "tags": ["triage", "triage-gap"]},
+        "containment-gap":   {"prefix": "Strengthen",  "tags": ["containment", "containment-gap"]},
+        "documentation-gap": {"prefix": "Document",    "tags": ["documentation", "documentation-gap"]},
+    },
+    "marketing": {
+        "positioning-gap":   {"prefix": "Clarify",     "tags": ["positioning", "positioning-gap"]},
+        "content-gap":       {"prefix": "Build",       "tags": ["content", "content-gap"]},
+        "nurture-gap":       {"prefix": "Improve",     "tags": ["nurture", "nurture-gap"]},
+        "reviews-gap":       {"prefix": "Improve",     "tags": ["reviews", "reviews-gap"]},
+        "conversion-gap":    {"prefix": "Improve",     "tags": ["conversion", "conversion-gap"]},
+    },
+    "paid-ads": {
+        "tracking-gap":      {"prefix": "Fix",         "tags": ["tracking", "tracking-gap"]},
+        "creative-gap":      {"prefix": "Refresh",     "tags": ["creative", "creative-gap"]},
+        "offer-gap":         {"prefix": "Improve",     "tags": ["offer", "offer-gap"]},
+        "landing-page-gap":  {"prefix": "Improve",     "tags": ["landing-page", "landing-page-gap"]},
+        "follow-up-gap":     {"prefix": "Fix",         "tags": ["follow-up", "follow-up-gap"]},
+    },
+    "sales": {
+        "response-gap":      {"prefix": "Improve",     "tags": ["response", "response-gap"]},
+        "qualification-gap": {"prefix": "Tighten",     "tags": ["qualification", "qualification-gap"]},
+        "follow-up-gap":     {"prefix": "Fix",         "tags": ["follow-up", "follow-up-gap"]},
+        "closing-gap":       {"prefix": "Strengthen",  "tags": ["closing", "closing-gap"]},
+        "pipeline-gap":      {"prefix": "Review",      "tags": ["pipeline", "pipeline-gap"]},
+    },
+    "business": {
+        "handoff-gap":       {"prefix": "Fix",         "tags": ["handoff", "handoff-gap"]},
+        "pricing-gap":       {"prefix": "Review",      "tags": ["pricing", "pricing-gap"]},
+        "process-gap":       {"prefix": "Improve",     "tags": ["process", "process-gap"]},
+        "reviews-gap":       {"prefix": "Improve",     "tags": ["reviews", "reviews-gap"]},
+        "retention-gap":     {"prefix": "Strengthen",  "tags": ["retention", "retention-gap"]},
+    },
+}
+_TASKIFY_FALLBACK = {"prefix": "Review", "tags": []}
+
+
+def _humanize_theme(theme: str) -> str:
+    """e.g. 'playbook-gap' -> 'playbook gaps', 'unknown-theme' -> 'unknown themes'."""
+    phrase = theme.replace("-", " ")
+    if phrase.endswith("gap"):
+        return phrase[:-3] + "gaps"
+    if phrase.endswith("s"):
+        return phrase
+    return phrase + "s"
 
 
 def _resolve_source(args) -> tuple[str, str | None]:
@@ -72,9 +131,19 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
 
     subject      = args.incident or args.scan_target or "general"
     session_date = date.today().isoformat()
-    label        = f"cyber-coaching-{session_date}-{subject}"
 
-    prompt_text_parts = ["domain=cyber", f"source={source_kind}:{source_ref or '—'}"]
+    domain   = args.domain
+    area     = DOMAIN_DEFAULT_AREA[domain]
+    base_tag = DOMAIN_BASE_TAG[domain]
+
+    if domain == "cyber":
+        label = f"cyber-coaching-{session_date}-{subject}"
+        tags  = "coaching,cyber-coaching"
+    else:
+        label = f"{base_tag}-{session_date}-{subject}"
+        tags  = f"coaching,{base_tag}"
+
+    prompt_text_parts = [f"domain={domain}", f"source={source_kind}:{source_ref or '—'}"]
     if args.files:
         prompt_text_parts.append(f"files={args.files}")
     if args.notes:
@@ -87,8 +156,8 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
     cursor.execute(
         """INSERT INTO prompt_runs
            (label, area, tags, prompt_text, tool, priority, pinned)
-           VALUES (?, 'ronin', ?, ?, 'claude', 'medium', 0)""",
-        (label, _DEFAULT_TAGS, prompt_text),
+           VALUES (?, ?, ?, ?, 'claude', 'medium', 0)""",
+        (label, area, tags, prompt_text),
     )
     prompt_run_id = cursor.lastrowid
 
@@ -97,10 +166,10 @@ def cmd_coaching_run(conn: sqlite3.Connection, args) -> None:
            (label, domain, area, tags, source_kind, source_ref, subject,
             taskification_status, prompt_run_id, session_date, notes,
             priority, pinned)
-           VALUES (?, 'cyber', 'ronin', ?, ?, ?, ?,
+           VALUES (?, ?, ?, ?, ?, ?, ?,
                    'not-taskified', ?, ?, ?,
                    'medium', 0)""",
-        (label, _DEFAULT_TAGS, source_kind, source_ref, subject,
+        (label, domain, area, tags, source_kind, source_ref, subject,
          prompt_run_id, session_date, args.notes),
     )
     coaching_id = cursor.lastrowid
@@ -177,19 +246,38 @@ def cmd_coaching_show(conn: sqlite3.Connection, args) -> None:
     print(f"\n  {col('Fingerprint :', DIM)} {fp[:24]}…{fp[-8:]}")
 
 
-def _proposed_tasks_for_themes(row) -> list[dict]:
-    """Map weakness_themes -> proposed task dicts. Pure function, no I/O."""
+def _task_specs_for_session(row) -> list[dict]:
+    """Map weakness_themes -> task specs. Pure function, no I/O.
+
+    Used by both --preview and --apply so preview shows exactly what
+    apply would create.
+    """
+    domain = row["domain"]
+    area = DOMAIN_DEFAULT_AREA.get(domain, "ops")
+    base_tag = DOMAIN_BASE_TAG.get(domain, domain)
+    theme_map = DOMAIN_THEME_MAPS.get(domain, {})
+
     themes = [t.strip() for t in (row["weakness_themes"] or "").split(",") if t.strip()]
-    proposed = []
+    subject_or_label = row["subject"] or row["label"] or f"coaching-session-{row['id']}"
+    priority = row["priority"] or "medium"
+    prompt_run_id = row["prompt_run_id"] if row["prompt_run_id"] is not None else "—"
+
+    specs = []
     for theme in themes:
-        prefix = _TASKIFY_PREFIXES.get(theme, "Review")
-        title  = f"{prefix} {theme.replace('-', ' ')} — {row['subject'] or row['label']}"
-        proposed.append({
-            "title": title,
-            "area":  "ronin",
-            "tags":  f"{_DEFAULT_TAGS},{theme}",
+        mapping = theme_map.get(theme, _TASKIFY_FALLBACK)
+        title = f"{mapping['prefix']} {subject_or_label} {_humanize_theme(theme)}"
+        tags = ",".join([base_tag, *mapping["tags"], domain])
+        notes = (f"Coaching session #{row['id']} — domain: {domain} — "
+                 f"theme: {theme} — prompt_run_id: {prompt_run_id}")
+        specs.append({
+            "theme":    theme,
+            "title":    title,
+            "area":     area,
+            "tags":     tags,
+            "priority": priority,
+            "notes":    notes,
         })
-    return proposed
+    return specs
 
 
 def cmd_coaching_taskify(conn: sqlite3.Connection, args) -> None:
@@ -198,19 +286,50 @@ def cmd_coaching_taskify(conn: sqlite3.Connection, args) -> None:
         (args.coaching_id,),
     ).fetchone()
     if not row:
-        print(f"Coaching session {args.coaching_id} not found.")
+        print("Coaching session not found.")
         return
 
-    if args.apply:
-        print("coaching-taskify --apply: not yet implemented")
+    has_themes = bool([t.strip() for t in (row["weakness_themes"] or "").split(",") if t.strip()])
+
+    if args.preview:
+        if not has_themes:
+            print("No weakness themes recorded for this session — nothing to preview.")
+            return
+        specs = _task_specs_for_session(row)
+        print(col("PREVIEW — no task created", YELLOW))
+        for i, spec in enumerate(specs, start=1):
+            print(f"  {i}. {col('Title :', DIM)} {spec['title']}")
+            print(f"     {col('Area  :', DIM)} {spec['area']}")
+            print(f"     {col('Tags  :', DIM)} {spec['tags']}")
         return
 
-    proposed = _proposed_tasks_for_themes(row)
-    print(col("=== Taskify Preview (no task created) ===", YELLOW))
-    if not proposed:
-        print("  No weakness themes recorded for this session — nothing to preview.")
+    # args.apply
+    if not has_themes:
+        print("No weakness themes recorded for this session — nothing to apply.")
         return
-    for i, task in enumerate(proposed, start=1):
-        print(f"  {i}. {col('Title :', DIM)} {task['title']}")
-        print(f"     {col('Area  :', DIM)} {task['area']}")
-        print(f"     {col('Tags  :', DIM)} {task['tags']}")
+
+    if row["taskification_status"] == "applied" and row["created_task_ids"]:
+        print(f"Already applied. Tasks: {row['created_task_ids']}")
+        return
+
+    specs = _task_specs_for_session(row)
+    cursor = conn.cursor()
+    new_ids = []
+    for spec in specs:
+        cursor.execute(
+            """INSERT INTO tasks
+               (title, area, tags, status, priority, pinned, notes)
+               VALUES (?, ?, ?, 'open', ?, 0, ?)""",
+            (spec["title"], spec["area"], spec["tags"], spec["priority"], spec["notes"]),
+        )
+        new_ids.append(cursor.lastrowid)
+
+    created_ids_str = ",".join(str(i) for i in new_ids)
+    cursor.execute(
+        """UPDATE coaching_sessions
+           SET created_task_ids=?, taskification_status='applied', updated_at=CURRENT_TIMESTAMP
+           WHERE id=?""",
+        (created_ids_str, row["id"]),
+    )
+    conn.commit()
+    print(f"Applied. Created tasks: {created_ids_str}")

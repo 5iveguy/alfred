@@ -524,8 +524,8 @@ def build_parser() -> argparse.ArgumentParser:
     sls.add_argument("--force", action="store_true", help="Skip Ronin posture preflight and proceed")
 
     # ── Coaching ──────────────────────────────────────────────────────────────
-    cr = sub.add_parser("coaching-run", help="[Coaching] Log a cyber coaching session")
-    cr.add_argument("--domain", required=True, choices=["cyber"], help="Coaching domain (cyber only, for now)")
+    cr = sub.add_parser("coaching-run", help="[Coaching] Log a coaching session")
+    cr.add_argument("--domain", required=True, choices=["cyber", "marketing", "paid-ads", "sales", "business"], help="Coaching domain")
     cr.add_argument("--incident", default=None, help="Related Ronin incident ID (e.g. INC014)")
     cr.add_argument("--scan-target", dest="scan_target", default=None, help="Related Ronin scan target")
     cr.add_argument("--files", default=None, help="Comma-separated file paths reviewed in this session")
@@ -534,7 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
     cr.add_argument("--stdin", action="store_true", help="Read raw session activity from stdin")
 
     cl = sub.add_parser("coaching-list", help="[Coaching] List logged coaching sessions")
-    cl.add_argument("--domain", default=None, choices=["cyber"], help="Filter by domain (cyber only, for now)")
+    cl.add_argument("--domain", default=None, choices=["cyber", "marketing", "paid-ads", "sales", "business"], help="Filter by domain")
     cl.add_argument("--tag", default=None, help="Filter by tag")
     cl.add_argument("--limit", type=int, default=20, help="Max rows to show (default: 20)")
 
