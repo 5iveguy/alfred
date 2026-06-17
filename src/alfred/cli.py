@@ -14,7 +14,7 @@ import argparse
 import sys
 
 from .db import get_connection, init_db, repair_bad_area_values
-from .helpers import did_you_mean, VALID_AREAS, AREAS_DISPLAY, format_tags
+from .helpers import did_you_mean, validate_area, VALID_AREAS, AREAS_DISPLAY, format_tags
 from .websites.registry import OWNER_TYPES, STATUSES, SITE_KINDS
 
 from .projects import (
@@ -157,6 +157,15 @@ def build_parser() -> argparse.ArgumentParser:
     pl.add_argument("--area",   help="Filter by primary area")
     pl.add_argument("--tag",    help="Filter by secondary tag")
     pl.add_argument("--status", help="Filter by status (active/paused/done/archived)")
+    pl.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    pl.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
+
+    pj = sub.add_parser("project", help="[alias: project-list] List active projects")
+    pj.add_argument("--area",   help="Filter by primary area")
+    pj.add_argument("--tag",    help="Filter by secondary tag")
+    pj.add_argument("--status", help="Filter by status (active/paused/done/archived)")
+    pj.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    pj.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     ps = sub.add_parser("project-show",   help="Show full project detail")
     ps.add_argument("project_id", type=int)
@@ -173,6 +182,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     cl = sub.add_parser("content-list", help="List content tasks")
     cl.add_argument("--area"); cl.add_argument("--tag"); cl.add_argument("--status")
+    cl.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    cl.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
+
+    ct = sub.add_parser("content", help="[alias: content-list] List content tasks")
+    ct.add_argument("--area"); ct.add_argument("--tag"); ct.add_argument("--status")
+    ct.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    ct.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     cs = sub.add_parser("content-show",   help="Show full content task detail")
     cs.add_argument("task_id", type=int)
@@ -187,12 +203,24 @@ def build_parser() -> argparse.ArgumentParser:
     tl = sub.add_parser("task-list", help="Linear task list — stable columns, quick scanning")
     tl.add_argument("--area"); tl.add_argument("--tag")
     tl.add_argument("--all", dest="all_tasks", action="store_true", help="Include done tasks")
+    tl.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    tl.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
+
+    tk = sub.add_parser("task", help="[alias: task-list] Linear task list")
+    tk.add_argument("--area"); tk.add_argument("--tag")
+    tk.add_argument("--all", dest="all_tasks", action="store_true", help="Include done tasks")
+    tk.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    tk.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     tb = sub.add_parser("task-board",  help="Grouped task board: OPEN / IN PROGRESS / WAITING / BLOCKED")
     tb.add_argument("--area"); tb.add_argument("--tag")
+    tb.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    tb.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     ta = sub.add_parser("task-active", help="[alias: task-board] Grouped active-task board")
     ta.add_argument("--area"); ta.add_argument("--tag")
+    ta.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    ta.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     ts  = sub.add_parser("task-show",   help="Show full task detail"); ts.add_argument("task_id", type=int)
     tu  = sub.add_parser("task-update", help="Update a task");         tu.add_argument("task_id", type=int)
@@ -224,6 +252,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     mml = sub.add_parser("memory-list", help="List memory references")
     mml.add_argument("--source"); mml.add_argument("--area"); mml.add_argument("--tag")
+    mml.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    mml.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     mms  = sub.add_parser("memory-show",   help="Show full memory link detail"); mms.add_argument("link_id", type=int)
     mmu  = sub.add_parser("memory-update", help="Update a memory reference");    mmu.add_argument("link_id", type=int)
@@ -235,6 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
     prl = sub.add_parser("prompt-list", help="List recent prompt runs")
     prl.add_argument("--area"); prl.add_argument("--tag")
     prl.add_argument("--limit", type=int, default=20)
+    prl.add_argument("--ops",     action="store_true", help="Shortcut for --area ops")
+    prl.add_argument("--youtube", action="store_true", help="Shortcut for --tag youtube")
 
     prs  = sub.add_parser("prompt-show",   help="Show full prompt text and notes"); prs.add_argument("prompt_id", type=int)
     pru  = sub.add_parser("prompt-update", help="Update a prompt run");              pru.add_argument("prompt_id", type=int)
@@ -593,6 +625,28 @@ def _missing_id_hint(command: str) -> str:
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
+# Thin filter-flag aliases: flag dest -> (canonical attr, canonical value).
+_FILTER_FLAG_ALIASES: dict[str, tuple[str, str]] = {
+    "ops":     ("area", "ops"),
+    "youtube": ("tag",  "youtube"),
+}
+
+
+def _resolve_filter_aliases(args: argparse.Namespace) -> str | None:
+    """
+    Translate thin filter-flag aliases (e.g. --ops) into their canonical
+    --area/--tag attrs on args, in place. Returns an error message on a
+    conflicting combination (e.g. --ops --area ronin), else None.
+    """
+    for flag_dest, (target_attr, value) in _FILTER_FLAG_ALIASES.items():
+        if getattr(args, flag_dest, False):
+            existing = getattr(args, target_attr, None)
+            if existing and existing != value:
+                return f"Cannot combine --{flag_dest} with --{target_attr} {existing} (they conflict)."
+            setattr(args, target_attr, value)
+    return None
+
+
 def main() -> None:
     parser = build_parser()
     known  = _all_commands(parser)
@@ -616,6 +670,18 @@ def main() -> None:
         if len(sys.argv) >= 2 and sys.argv[1] in known:
             print(_missing_id_hint(sys.argv[1]))
         sys.exit(1)
+
+    alias_error = _resolve_filter_aliases(args)
+    if alias_error:
+        print(f"  {alias_error}")
+        sys.exit(1)
+
+    if getattr(args, "area", None):
+        try:
+            args.area = validate_area(args.area)
+        except ValueError as e:
+            print(f"  {e}")
+            sys.exit(1)
 
     # ── system ────────────────────────────────────────────────────────────────
     if args.command == "init-db":
@@ -804,21 +870,21 @@ def main() -> None:
     conn = get_connection()
     try:
         if   args.command == "project-add":    add_project(conn)
-        elif args.command == "project-list":   list_projects(conn, status=getattr(args,"status",None), area=getattr(args,"area",None), tag=getattr(args,"tag",None))
+        elif args.command in ("project-list", "project"): list_projects(conn, status=getattr(args,"status",None), area=getattr(args,"area",None), tag=getattr(args,"tag",None))
         elif args.command == "project-show":   show_project(conn, args.project_id)
         elif args.command == "project-update": update_project(conn, args.project_id)
         elif args.command == "project-done":   done_project(conn, args.project_id)
         elif args.command == "project-delete": delete_project(conn, args.project_id)
 
         elif args.command == "content-add":    add_content_task(conn)
-        elif args.command == "content-list":   list_content_tasks(conn, status=getattr(args,"status",None), area=getattr(args,"area",None), tag=getattr(args,"tag",None))
+        elif args.command in ("content-list", "content"): list_content_tasks(conn, status=getattr(args,"status",None), area=getattr(args,"area",None), tag=getattr(args,"tag",None))
         elif args.command == "content-show":   show_content_task(conn, args.task_id)
         elif args.command == "content-today":  content_today(conn)
         elif args.command == "content-update": update_content_task(conn, args.task_id)
         elif args.command == "content-delete": delete_content_task(conn, args.task_id)
 
         elif args.command == "task-add":    add_task(conn)
-        elif args.command == "task-list":   list_tasks(conn, area=getattr(args,"area",None), tag=getattr(args,"tag",None), all_tasks=getattr(args,"all_tasks",False))
+        elif args.command in ("task-list", "task"): list_tasks(conn, area=getattr(args,"area",None), tag=getattr(args,"tag",None), all_tasks=getattr(args,"all_tasks",False))
         elif args.command in ("task-board", "task-active"): board_tasks(conn, area=getattr(args,"area",None), tag=getattr(args,"tag",None))
         elif args.command == "task-show":   show_task(conn, args.task_id)
         elif args.command == "task-update": update_task(conn, args.task_id)

@@ -22,6 +22,7 @@ Functions:
   ask_yes_no()          — generic yes/no prompt
   ask_clearable()       — prompt where '-' clears an optional field
   ask_area()            — validates single-slug primary area
+  validate_area()       — hard-reject CLI --area filter values not in VALID_AREAS
   ask_tags()            — collects comma-separated secondary tags
   ask_multiline()       — multi-line input, blank line to finish
   format_tags()         — full tag display (all tags, for show commands)
@@ -358,6 +359,16 @@ def suggest_area(raw: str) -> str:
 def prompt_area(default: str = "ops") -> str:
     """Wrapper used in add flows — same as ask_area."""
     return ask_area(default)
+
+
+def validate_area(raw: str) -> str:
+    """Validate a CLI --area filter against VALID_AREAS. Raises ValueError if unknown."""
+    if raw in VALID_AREAS:
+        return raw
+    suggestion = did_you_mean(raw, VALID_AREAS)
+    if suggestion:
+        raise ValueError(f"Unknown area: '{raw}'. Did you mean '{suggestion}'?")
+    raise ValueError(f"Unknown area: '{raw}'. Valid areas: {AREAS_DISPLAY}")
 
 
 # ── Multiline input ───────────────────────────────────────────────────────────
