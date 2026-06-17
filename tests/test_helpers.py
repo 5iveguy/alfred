@@ -4,9 +4,12 @@ tests/test_helpers.py — Unit tests for helpers.py shared utilities.
 Covers: urgency_score, format_tags_display, format_tags, record_hash, did_you_mean.
 """
 
+import pytest
+
 from alfred.helpers import (
     urgency_score, format_tags_display, format_tags,
-    record_hash, did_you_mean, VALID_AREAS, PRIORITY_ORDER,
+    record_hash, did_you_mean, validate_area, VALID_AREAS, PRIORITY_ORDER,
+    AREAS_DISPLAY,
 )
 
 
@@ -120,6 +123,24 @@ class TestDidYouMean:
         commands = ["task-list", "task-add"]
         result = did_you_mean("xyz-completely-unrelated", commands)
         assert result is None
+
+
+class TestValidateArea:
+    def test_known_area_passes_through(self):
+        assert validate_area("ops") == "ops"
+
+    def test_typo_raises_with_suggestion(self):
+        with pytest.raises(ValueError, match="Did you mean 'ops'"):
+            validate_area("opps")
+
+    def test_unrelated_garbage_raises_with_valid_areas_list(self):
+        with pytest.raises(ValueError) as exc_info:
+            validate_area("xyz-completely-unrelated")
+        assert AREAS_DISPLAY in str(exc_info.value)
+
+    def test_case_sensitive_rejects_different_case(self):
+        with pytest.raises(ValueError):
+            validate_area("OPS")
 
 
 class TestValidAreas:
