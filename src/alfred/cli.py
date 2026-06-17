@@ -44,13 +44,20 @@ from .prompts import (
     log_prompt, list_prompts, show_prompt,
     update_prompt, delete_prompt,
 )
+from .coaching import (
+    cmd_coaching_run, cmd_coaching_list, cmd_coaching_show, cmd_coaching_taskify,
+)
 from .agents import list_agents, show_agent
 from .ronin_runtime import (
     cmd_ronin_status, cmd_ronin_scan,
-    cmd_ronin_approve, cmd_ronin_lockdown, cmd_ronin_safe_mode,
+    cmd_ronin_approve, cmd_ronin_quarantine,
+    cmd_ronin_lockdown, cmd_ronin_safe_mode,
     cmd_ronin_resume, cmd_ronin_rebuild_baseline,
     cmd_ronin_timeline, cmd_ronin_incidents, cmd_ronin_incident_show,
     cmd_ronin_logs,
+    cmd_ronin_monitor_status, cmd_ronin_monitor_start,
+    cmd_ronin_monitor_stop, cmd_ronin_monitor_restart,
+    cmd_ronin_monitor_dashboard,
 )
 from .maya_ops import (
     cmd_maya_target, cmd_maya_set, cmd_maya_run, cmd_maya_calls,
@@ -100,6 +107,7 @@ try:
         cmd_content_platform_add,
         cmd_content_doctor,
         cmd_content_create_from_preset,
+        cmd_publish_due,
     )
     _NOTION_AVAILABLE = True
 except ImportError:
@@ -265,6 +273,11 @@ def build_parser() -> argparse.ArgumentParser:
     _np.add_argument("--verbose", action="store_true")
     _np.add_argument("--open",    action="store_true")
 
+    _npd = sub.add_parser("notion-publish-due",
+                          help="[Notion] Publish all rows in 'Ready to Publish' with Scheduled Publish Date <= today")
+    _npd.add_argument("--dry-run", dest="dry_run", action="store_true")
+    _npd.add_argument("--verbose", action="store_true")
+
     _npa = sub.add_parser("notion-platform-add",
                           help="[Notion] Show platform adaptation plan [v1 — plan only, no Notion write]")
     _npa.add_argument("identifier")
@@ -276,7 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     _nd.add_argument("--verbose", action="store_true")
 
     _ncfp = sub.add_parser("notion-create-from-preset", help="[Notion] Create a content idea using a Hermes preset")
-    _ncfp.add_argument("--preset",      required=True,  help="Preset name (basketball, movies, tv, podcasts, short-form)")
+    _ncfp.add_argument("--preset",      required=True,  help="Preset name (e.g. podcast-episode, movie-review, tv-recap, hot-take, short-social)")
     _ncfp.add_argument("--title",       default=None,   help="Page title (canonical idea field)")
     _ncfp.add_argument("--idea-name",   dest="idea_name", default=None, help="[DEPRECATED] Use --title instead")
     _ncfp.add_argument("--series",      default=None,   help="Series / Format override")
@@ -305,14 +318,40 @@ def build_parser() -> argparse.ArgumentParser:
     ronin_p   = sub.add_parser("ronin", help="Ronin security runtime (scan, approve, lockdown, incidents, …)")
     ronin_sub = ronin_p.add_subparsers(dest="ronin_subcommand", metavar="subcommand")
 
-    rsc = ronin_sub.add_parser("scan", help="Scan a path or agent for integrity violations")
+    rsc = ronin_sub.add_parser(
+        "scan",
+        help="Scan a path or agent — delegates to Ronin CLI, then shows scan history",
+    )
     rsc.add_argument("target", nargs="?", default=None,
-                     help="Path, directory, or agent name (e.g. alfred, maya, ronin)")
+                     help="Agent name (e.g. alfred, maya, ronin) or absolute/relative path")
     rsc.add_argument("--all-agents", dest="all_agents", action="store_true",
                      help="Scan all configured agent roots (from agents.yaml)")
 
-    rap = ronin_sub.add_parser("approve", help="Approve a path in the Ronin baseline")
-    rap.add_argument("target", help="Path or agent name to approve")
+    rap = ronin_sub.add_parser(
+        "approve",
+        help="Mark a path or incident as trusted/accepted; optionally refreshes Ronin baseline",
+    )
+    rap.add_argument(
+        "target",
+        help="Agent name (e.g. alfred), absolute path, or incident ID (e.g. inc_xxx)",
+    )
+    rap.add_argument(
+        "--reason", default="",
+        help="Operator note describing why this is approved",
+    )
+
+    rqu = ronin_sub.add_parser(
+        "quarantine",
+        help="Mark a path or incident as isolated/suspicious with an audit record",
+    )
+    rqu.add_argument(
+        "target",
+        help="Agent name (e.g. alfred), absolute path, or incident ID (e.g. inc_xxx)",
+    )
+    rqu.add_argument(
+        "--reason", default="",
+        help="Operator note describing why this is quarantined",
+    )
 
     ronin_sub.add_parser("status",           help="Posture overview: services, CLI, DB, baseline")
     ronin_sub.add_parser("lockdown",         help="Engage Ronin lockdown mode")
@@ -332,6 +371,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     rlo = ronin_sub.add_parser("logs", help="Show recent service logs")
     rlo.add_argument("--lines", type=int, default=50)
+
+    rmon = ronin_sub.add_parser(
+        "monitor",
+        help="Daemon lifecycle and health monitoring (status / start / stop / restart / dashboard)",
+    )
+    rmon_sub = rmon.add_subparsers(dest="monitor_action", metavar="action")
+    rmon_sub.add_parser("status",    help="Daemon health: services, uptime, heartbeat, mode")
+    rmon_sub.add_parser("start",     help="Start ronin.service + ronin-watchdog.service")
+    rmon_sub.add_parser("stop",      help="Stop ronin.service + ronin-watchdog.service")
+    rmon_sub.add_parser("restart",   help="Restart ronin.service + ronin-watchdog.service")
+    rmon_sub.add_parser("dashboard", help="Full monitoring dashboard snapshot")
 
     # ── Maya operations ───────────────────────────────────────────────────────
     sub.add_parser("maya-target",    help="[Maya] Show current lead-gen target config")
@@ -452,6 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
     vpa.add_argument("--privacy",     default="private",  help="public | private | unlisted")
     vpa.add_argument("--thumbnail",   default=None,       help="Thumbnail image path")
     vpa.add_argument("--notion-id",   dest="notion_id",   help="Notion page ID or slug for write-back")
+    vpa.add_argument("--force", action="store_true", help="Skip Ronin posture preflight and proceed")
 
     sub.add_parser("website-list", help="[Website] List all registered website projects")
 
@@ -469,7 +520,32 @@ def build_parser() -> argparse.ArgumentParser:
     sss = sub.add_parser("shopify-seed-store", help="[Shopify] Write data/shopify/seed.json scaffold")
     sss.add_argument("--force", action="store_true", help="Overwrite existing seed file")
 
-    sub.add_parser("shopify-launch-store", help="[Shopify] Push seed.json products + pages to store")
+    sls = sub.add_parser("shopify-launch-store", help="[Shopify] Push seed.json products + pages to store")
+    sls.add_argument("--force", action="store_true", help="Skip Ronin posture preflight and proceed")
+
+    # ── Coaching ──────────────────────────────────────────────────────────────
+    cr = sub.add_parser("coaching-run", help="[Coaching] Log a cyber coaching session")
+    cr.add_argument("--domain", required=True, choices=["cyber"], help="Coaching domain (cyber only, for now)")
+    cr.add_argument("--incident", default=None, help="Related Ronin incident ID (e.g. INC014)")
+    cr.add_argument("--scan-target", dest="scan_target", default=None, help="Related Ronin scan target")
+    cr.add_argument("--files", default=None, help="Comma-separated file paths reviewed in this session")
+    cr.add_argument("--notes", default=None, help="Free-text notes for this session")
+    cr.add_argument("--activity-file", dest="activity_file", default=None, help="Path to a file containing raw session activity")
+    cr.add_argument("--stdin", action="store_true", help="Read raw session activity from stdin")
+
+    cl = sub.add_parser("coaching-list", help="[Coaching] List logged coaching sessions")
+    cl.add_argument("--domain", default=None, choices=["cyber"], help="Filter by domain (cyber only, for now)")
+    cl.add_argument("--tag", default=None, help="Filter by tag")
+    cl.add_argument("--limit", type=int, default=20, help="Max rows to show (default: 20)")
+
+    cs = sub.add_parser("coaching-show", help="[Coaching] Show full coaching session detail")
+    cs.add_argument("coaching_id", type=int)
+
+    ctf = sub.add_parser("coaching-taskify", help="[Coaching] Convert a coaching session into a task")
+    ctf.add_argument("coaching_id", type=int)
+    ctf_group = ctf.add_mutually_exclusive_group(required=True)
+    ctf_group.add_argument("--preview", action="store_true", help="Preview the task that would be created, without saving")
+    ctf_group.add_argument("--apply", action="store_true", help="Create the task")
 
     return parser
 
@@ -508,6 +584,8 @@ def _missing_id_hint(command: str) -> str:
         "prompt-update":   "alfred prompt-update 9",
         "prompt-delete":   "alfred prompt-delete 9",
         "agent-show":      "alfred agent-show maya",
+        "coaching-show":     "alfred coaching-show 2",
+        "coaching-taskify":  "alfred coaching-taskify 2 --preview",
     }
     example = examples.get(command, f"alfred {command} <id>")
     return f"  This command requires an ID. Example: {example}"
@@ -573,9 +651,28 @@ def main() -> None:
         if not sub:
             parser.parse_args(["ronin", "--help"])
             return
+        if sub == "monitor":
+            _MONITOR_DISPATCH = {
+                "status":    cmd_ronin_monitor_status,
+                "start":     cmd_ronin_monitor_start,
+                "stop":      cmd_ronin_monitor_stop,
+                "restart":   cmd_ronin_monitor_restart,
+                "dashboard": cmd_ronin_monitor_dashboard,
+            }
+            mon_action = getattr(args, "monitor_action", None) or "status"
+            mon_fn = _MONITOR_DISPATCH.get(mon_action)
+            if mon_fn:
+                mon_fn()
+            else:
+                print(f"  Unknown monitor action: '{mon_action}'")
+                print("  Actions: status | start | stop | restart | dashboard")
+                sys.exit(1)
+            return
+
         _RONIN_DISPATCH = {
             "scan":             lambda a: cmd_ronin_scan(a.target, a.all_agents),
-            "approve":          lambda a: cmd_ronin_approve(a.target),
+            "approve":          lambda a: cmd_ronin_approve(a.target, getattr(a, "reason", "") or ""),
+            "quarantine":       lambda a: cmd_ronin_quarantine(a.target, getattr(a, "reason", "") or ""),
             "status":           lambda a: cmd_ronin_status(),
             "lockdown":         lambda a: cmd_ronin_lockdown(),
             "safe-mode":        lambda a: cmd_ronin_safe_mode(),
@@ -654,7 +751,8 @@ def main() -> None:
 
     # ── Notion (no DB connection needed) ─────────────────────────────────────
     if args.command in ("notion-create", "notion-update", "notion-list",
-                        "notion-publish", "notion-platform-add", "notion-doctor",
+                        "notion-publish", "notion-publish-due",
+                        "notion-platform-add", "notion-doctor",
                         "notion-create-from-preset"):
         if not _NOTION_AVAILABLE:
             print("Notion commands require 'requests'. Run: pip install requests")
@@ -664,6 +762,7 @@ def main() -> None:
             "notion-update":              cmd_content_update,
             "notion-list":                cmd_content_list,
             "notion-publish":             cmd_content_publish,
+            "notion-publish-due":         cmd_publish_due,
             "notion-platform-add":        cmd_content_platform_add,
             "notion-doctor":              cmd_content_doctor,
             "notion-create-from-preset":  cmd_content_create_from_preset,
@@ -752,6 +851,11 @@ def main() -> None:
         elif args.command == "prompt-show":   show_prompt(conn, args.prompt_id)
         elif args.command == "prompt-update": update_prompt(conn, args.prompt_id)
         elif args.command == "prompt-delete": delete_prompt(conn, args.prompt_id)
+
+        elif args.command == "coaching-run":      cmd_coaching_run(conn, args)
+        elif args.command == "coaching-list":     cmd_coaching_list(conn, args)
+        elif args.command == "coaching-show":     cmd_coaching_show(conn, args)
+        elif args.command == "coaching-taskify":  cmd_coaching_taskify(conn, args)
 
     finally:
         conn.close()

@@ -31,6 +31,7 @@ _SOFT_DELETE_TABLES = [
     "content_tasks",
     "tasks",
     "prompt_runs",
+    "coaching_sessions",
     "learning_paths",
     "learning_items",
     "ronin_upgrades",
@@ -43,6 +44,7 @@ _AREA_TABLES = [
     "content_projects",
     "tasks",
     "prompt_runs",
+    "coaching_sessions",
     "ronin_upgrades",
     "memory_links",
 ]
@@ -56,6 +58,7 @@ _PINNED_TABLES = [
     "learning_paths",
     "memory_links",
     "prompt_runs",
+    "coaching_sessions",
     "ronin_upgrades",
 ]
 _PRIORITY_TABLES = [
@@ -67,6 +70,7 @@ _PRIORITY_TABLES = [
     "learning_items",
     "memory_links",
     "prompt_runs",
+    "coaching_sessions",
     "ronin_upgrades",   # already has priority column — migrate_db skips safely
 ]
 
@@ -316,6 +320,37 @@ def init_db() -> None:
         """)
 
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS coaching_sessions (
+                id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+                label                TEXT,
+                domain               TEXT DEFAULT 'cyber',
+                area                 TEXT DEFAULT 'ronin',
+                tags                 TEXT,
+                source_kind          TEXT,
+                source_ref           TEXT,
+                subject              TEXT,
+                score_overall        REAL,
+                severity             TEXT,
+                strengths            TEXT,
+                weakness_themes      TEXT,
+                findings             TEXT,
+                recommended_actions  TEXT,
+                drills               TEXT,
+                taskification_status TEXT DEFAULT 'not-taskified',
+                prompt_run_id        INTEGER,
+                created_task_ids     TEXT,
+                session_date         TEXT,
+                notes                TEXT,
+                priority             TEXT DEFAULT 'medium',
+                pinned               INTEGER DEFAULT 0,
+                is_deleted           INTEGER DEFAULT 0,
+                created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (prompt_run_id) REFERENCES prompt_runs(id)
+            )
+        """)
+
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS learning_paths (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 name        TEXT NOT NULL,
@@ -374,6 +409,21 @@ def init_db() -> None:
                 notes        TEXT,
                 is_deleted   INTEGER DEFAULT 0,
                 created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS operator_actions (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                action          TEXT NOT NULL,
+                target          TEXT NOT NULL,
+                target_type     TEXT DEFAULT 'path',
+                file_hash       TEXT,
+                trust_level     TEXT,
+                incident_id     TEXT,
+                reason          TEXT,
+                baseline_synced INTEGER DEFAULT 0,
+                created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
