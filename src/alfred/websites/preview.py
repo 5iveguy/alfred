@@ -459,6 +459,49 @@ def _api_lane_tasks(slug: str) -> bytes:
     return json.dumps(rows).encode()
 
 
+def _api_search(query: str, area: str = "", tag: str = "") -> bytes:
+    """Cross-resource text search across Alfred DB: tasks, projects, content.
+
+    area — Alfred area slug (ops, vlog, ronin…); coarse classification filter.
+    tag  — lane differentiation tag (alfred_tag from batcave-lanes.yaml);
+           filters tasks/projects whose tags column contains this value.
+           content_tasks has no tags or area column — always title-only.
+    """
+    results: dict = {"tasks": [], "projects": [], "content": [], "query": query}
+    if not query or len(query.strip()) < 2:
+        return json.dumps(results).encode()
+    q = f"%{query.strip()}%"
+    try:
+        area_clause = "AND area=? "        if area else ""
+        tag_clause  = "AND tags LIKE ? "   if tag  else ""
+        area_params: tuple = (area,)       if area else ()
+        tag_params:  tuple = (f"%{tag.strip()}%",) if tag else ()
+        row_filter = area_clause + tag_clause
+        row_params = area_params + tag_params
+        results["tasks"] = _alfred_db_query(
+            f"SELECT title, status, priority, tags, area FROM tasks "
+            f"WHERE is_deleted=0 AND (title LIKE ? OR tags LIKE ?) {row_filter}"
+            f"ORDER BY created_at DESC LIMIT 15",
+            (q, q) + row_params,
+        )
+        results["projects"] = _alfred_db_query(
+            f"SELECT name AS title, status, tags, area FROM projects "
+            f"WHERE is_deleted=0 AND (name LIKE ? OR tags LIKE ?) {row_filter}"
+            f"ORDER BY created_at DESC LIMIT 8",
+            (q, q) + row_params,
+        )
+        # content_tasks: title-only search. No tags/area columns — lane filter not applicable.
+        results["content"] = _alfred_db_query(
+            "SELECT title, status FROM content_tasks "
+            "WHERE is_deleted=0 AND title LIKE ? "
+            "ORDER BY created_at DESC LIMIT 8",
+            (q,),
+        )
+    except Exception:
+        pass
+    return json.dumps(results).encode()
+
+
 def _load_note_routing() -> list:
     try:
         import yaml  # noqa: PLC0415
@@ -662,6 +705,14 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         if path.startswith("/api/lanes/") and path.endswith("/tasks"):
             slug = path[len("/api/lanes/"):-len("/tasks")]
             self._send_json(_api_lane_tasks(slug))
+            return
+        if path == "/api/search":
+            from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
+            qs  = parse_qs(urlparse(self.path).query)
+            q   = (qs.get("q")    or [""])[0]
+            ar  = (qs.get("area") or [""])[0]
+            tag = (qs.get("tag")  or [""])[0]
+            self._send_json(_api_search(q, ar, tag))
             return
         super().do_GET()
 
