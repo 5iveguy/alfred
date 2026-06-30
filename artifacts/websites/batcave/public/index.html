@@ -1226,6 +1226,148 @@
     }
     .term-sz-full .term-session-slot { min-height: calc(100vh - 60px); border: none; }
 
+    /* ─── All Profit two-page layout ─── */
+    .ap-page {
+      grid-column: 2 / -1;
+      padding: 1.25rem;
+      overflow-y: auto;
+      min-width: 0;
+    }
+    .ap-top-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      padding-bottom: 0.8rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 0.9rem;
+    }
+    .ap-stat-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.15rem;
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      min-width: 85px;
+    }
+    .ap-stat-label {
+      font-size: 0.63rem;
+      color: var(--text-faint);
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+    }
+    .ap-stat-val {
+      font-size: 1.1rem;
+      font-family: var(--mono);
+      color: var(--text);
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .ap-stat-tile[data-unavailable] .ap-stat-val { color: var(--text-faint); font-size: 0.8rem; }
+    .ap-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.9rem;
+    }
+    .ap-filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .ap-filter-sel {
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      color: var(--text-muted);
+      font-size: 0.79rem;
+      font-family: var(--mono);
+      padding: 0.28rem 0.55rem;
+      cursor: pointer;
+      outline: none;
+    }
+    .ap-filter-sel:focus { border-color: var(--border-accent); }
+    .ap-view-toggle { display: flex; gap: 0.2rem; }
+    .ap-view-btn {
+      padding: 0.25rem 0.55rem;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-family: var(--mono);
+      cursor: pointer;
+    }
+    .ap-view-btn.ap-view-active { background: var(--surface-2); color: var(--accent-cyan); border-color: var(--accent-cyan); }
+    .ap-lane-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+      gap: 0.75rem;
+    }
+    .ap-lane-grid.ap-list-view { grid-template-columns: 1fr; }
+    .lane-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: border-color var(--t-fast) var(--ease);
+    }
+    .lane-card:hover { border-color: var(--border-accent); }
+    .lane-card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      padding: 0.55rem 0.8rem;
+      background: linear-gradient(90deg, var(--surface-3), transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .lane-name { font-family: var(--mono); font-size: 0.87rem; font-weight: 600; color: var(--text); flex: 1; }
+    .lane-type-badge {
+      font-family: var(--mono);
+      font-size: 0.61rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-faint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      padding: 0.07rem 0.32rem;
+    }
+    .lane-ronin-badge {
+      font-family: var(--mono);
+      font-size: 0.61rem;
+      color: var(--accent-cyan);
+      border: 1px solid var(--accent-cyan);
+      border-radius: var(--radius-xs);
+      padding: 0.07rem 0.32rem;
+    }
+    .lane-card-body { padding: 0.55rem 0.8rem; flex: 1; display: flex; flex-direction: column; gap: 0.3rem; }
+    .lane-purpose { font-size: 0.79rem; color: var(--text-muted); line-height: 1.5; margin: 0; }
+    .lane-platforms { font-size: 0.71rem; color: var(--text-faint); font-family: var(--mono); }
+    .lane-stats { display: flex; gap: 0.7rem; flex-wrap: wrap; margin-top: auto; padding-top: 0.3rem; }
+    .lane-stat { font-size: 0.70rem; color: var(--text-faint); font-family: var(--mono); }
+    .lane-card-footer { padding: 0.5rem 0.8rem; border-top: 1px solid var(--border); }
+    .lane-enter-btn { width: 100%; }
+    .ap-no-lanes { font-size: 0.82rem; color: var(--text-faint); font-style: italic; padding: 1rem 0; }
+    .lv-back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.33rem 0.65rem;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.77rem;
+      font-family: var(--mono);
+      cursor: pointer;
+      margin-bottom: 0.8rem;
+    }
+    .lv-back-btn:hover { background: var(--surface-2); color: var(--text); }
+
     /* ─── Card tabs ─── */
     .card-tabs {
       display: flex;
@@ -2312,11 +2454,49 @@
 
     </aside>
 
+    <!-- ── All Profit Homepage ── -->
+    <div id="page-home" class="ap-page" style="display:none;">
+      <div class="ap-top-strip" id="ap-summary-strip">
+        <div class="ap-stat-tile" id="stat-tile-open"><span class="ap-stat-label">Open Tasks</span><span class="ap-stat-val" id="stat-open-tasks">—</span></div>
+        <div class="ap-stat-tile" id="stat-tile-blocked"><span class="ap-stat-label">Blocked</span><span class="ap-stat-val" id="stat-blocked">—</span></div>
+        <div class="ap-stat-tile" id="stat-tile-projects"><span class="ap-stat-label">Projects</span><span class="ap-stat-val" id="stat-projects">—</span></div>
+        <div class="ap-stat-tile" id="stat-tile-content"><span class="ap-stat-label">Content</span><span class="ap-stat-val" id="stat-content">—</span></div>
+      </div>
+      <div class="ap-controls">
+        <div class="ap-filters" id="ap-filters">
+          <select class="ap-filter-sel" id="ap-filter-scope">
+            <option value="">All Scopes</option>
+            <option value="personal">Personal</option>
+            <option value="all-profit">All Profit</option>
+          </select>
+          <select class="ap-filter-sel" id="ap-filter-type">
+            <option value="">All Types</option>
+            <option value="service">Service</option>
+            <option value="store">Store</option>
+            <option value="media">Media</option>
+            <option value="cybersecurity">Cybersecurity</option>
+            <option value="research">Research</option>
+          </select>
+        </div>
+        <div class="ap-view-toggle">
+          <button class="ap-view-btn ap-view-active" id="ap-view-grid" type="button">Grid</button>
+          <button class="ap-view-btn" id="ap-view-list" type="button">List</button>
+        </div>
+      </div>
+      <div class="ap-lane-grid" id="ap-lane-grid"></div>
+    </div>
+
+    <!-- ── Lane View Shell (content added in Commit 13) ── -->
+    <div id="page-lane" class="ap-page" style="display:none;">
+      <button class="lv-back-btn" type="button" id="lv-back-btn">← All Profit</button>
+      <div id="lv-content"></div>
+    </div>
+
     <footer class="shell-footer">
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 16:02 UTC · read-only shell
+        Alfred · 2026-06-30 16:09 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -2920,6 +3100,128 @@
         drawer.style.display = shown ? 'none' : '';
         if (!shown) loadDraftList();
       });
+
+      /* ── All Profit two-page routing ── */
+      let _portfolioLanes = [];
+
+      function switchPage(page, laneSlug) {
+        const homeEl  = document.getElementById('page-home');
+        const laneEl  = document.getElementById('page-lane');
+        const mainEl  = document.querySelector('main.command-floor');
+        const asideEl = document.querySelector('aside.right-rail');
+        if (page === 'home') {
+          if (homeEl)  homeEl.style.display  = '';
+          if (laneEl)  laneEl.style.display  = 'none';
+          if (mainEl)  mainEl.style.display  = 'none';
+          if (asideEl) asideEl.style.display = 'none';
+          history.replaceState(null, '', '#home');
+          initHomepageData();
+        } else if (page === 'lane') {
+          if (homeEl)  homeEl.style.display  = 'none';
+          if (laneEl)  laneEl.style.display  = '';
+          if (mainEl)  mainEl.style.display  = 'none';
+          if (asideEl) asideEl.style.display = 'none';
+          history.replaceState(null, '', '#lane/' + (laneSlug || ''));
+          if (typeof loadLaneView === 'function') loadLaneView(laneSlug);
+        }
+      }
+
+      function renderLaneCards(lanes, filters) {
+        const grid = document.getElementById('ap-lane-grid');
+        if (!grid) return;
+        const scope = (filters && filters.scope) || '';
+        const type  = (filters && filters.type)  || '';
+        let items = lanes;
+        if (scope) items = items.filter(l => (l.owner_group || '') === scope);
+        if (type)  items = items.filter(l => (l.lane_type  || '') === type);
+        grid.innerHTML = '';
+        if (!items.length) {
+          grid.innerHTML = '<div class="ap-no-lanes">No lanes match these filters.</div>';
+          return;
+        }
+        items.forEach(lane => {
+          const card = document.createElement('div');
+          card.className = 'lane-card';
+          card.dataset.slug  = lane.slug || '';
+          card.dataset.scope = lane.owner_group || '';
+          card.dataset.type  = lane.lane_type  || '';
+          const platforms = (lane.platforms || []).join(' · ');
+          card.innerHTML = `
+            <div class="lane-card-header">
+              <span class="lane-name">${lane.label || lane.slug}</span>
+              ${lane.lane_type ? '<span class="lane-type-badge">' + lane.lane_type + '</span>' : ''}
+              ${lane.ronin_installed ? '<span class="lane-ronin-badge">RONIN ✓</span>' : ''}
+            </div>
+            <div class="lane-card-body">
+              <p class="lane-purpose">${lane.purpose || ''}</p>
+              ${platforms ? '<div class="lane-platforms">' + platforms + '</div>' : ''}
+              <div class="lane-stats">
+                <span class="lane-stat" data-slug="${lane.slug}" data-stat="tasks">Tasks: —</span>
+                <span class="lane-stat" data-slug="${lane.slug}" data-stat="projects">Projects: —</span>
+              </div>
+            </div>
+            <div class="lane-card-footer">
+              <button class="route-btn lane-enter-btn" type="button" data-slug="${lane.slug}">Enter Lane →</button>
+            </div>
+          `;
+          card.querySelector('.lane-enter-btn').addEventListener('click', () => switchPage('lane', lane.slug));
+          grid.appendChild(card);
+        });
+      }
+
+      function applyLaneFilters() {
+        const scope = document.getElementById('ap-filter-scope')?.value || '';
+        const type  = document.getElementById('ap-filter-type')?.value  || '';
+        renderLaneCards(_portfolioLanes, { scope, type });
+      }
+
+      function initHomepageData() {
+        if (!_portfolioLanes.length) {
+          fetch('/api/portfolio/lanes')
+            .then(r => r.json())
+            .then(lanes => { _portfolioLanes = lanes || []; renderLaneCards(_portfolioLanes, {}); })
+            .catch(() => { renderLaneCards([], {}); });
+        } else {
+          applyLaneFilters();
+        }
+        // Summary strip counts (wired in Commit 14 with live data)
+        fetch('/api/hq/summary')
+          .then(r => r.json())
+          .then(d => {
+            const unavail = d.db_available === false;
+            const mark = unavail ? '—' : null;
+            const el = id => document.getElementById(id);
+            if (el('stat-open-tasks'))  el('stat-open-tasks').textContent  = mark !== null ? mark : d.open_tasks;
+            if (el('stat-blocked'))     el('stat-blocked').textContent     = mark !== null ? mark : d.blocked_tasks;
+            if (el('stat-projects'))    el('stat-projects').textContent    = mark !== null ? mark : d.active_projects;
+            if (el('stat-content'))     el('stat-content').textContent     = mark !== null ? mark : d.content_backlog;
+          })
+          .catch(() => {});
+      }
+
+      document.getElementById('ap-filter-scope')?.addEventListener('change', applyLaneFilters);
+      document.getElementById('ap-filter-type')?.addEventListener('change', applyLaneFilters);
+      document.getElementById('ap-view-grid')?.addEventListener('click', () => {
+        document.getElementById('ap-lane-grid')?.classList.remove('ap-list-view');
+        document.getElementById('ap-view-grid')?.classList.add('ap-view-active');
+        document.getElementById('ap-view-list')?.classList.remove('ap-view-active');
+      });
+      document.getElementById('ap-view-list')?.addEventListener('click', () => {
+        document.getElementById('ap-lane-grid')?.classList.add('ap-list-view');
+        document.getElementById('ap-view-list')?.classList.add('ap-view-active');
+        document.getElementById('ap-view-grid')?.classList.remove('ap-view-active');
+      });
+      document.getElementById('lv-back-btn')?.addEventListener('click', () => switchPage('home'));
+
+      // Initial page routing
+      (function () {
+        const hash = location.hash.slice(1);
+        if (hash.startsWith('lane/')) {
+          switchPage('lane', hash.slice(5));
+        } else {
+          switchPage('home');
+        }
+      })();
 
       /* ── Batcave health banner ── */
       function checkBatcaveHealth() {
