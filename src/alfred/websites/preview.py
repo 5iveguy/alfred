@@ -21,6 +21,8 @@ import signal
 import struct
 import sys
 import threading
+import time
+import uuid
 from pathlib import Path
 
 _REPO_ROOT         = Path(__file__).resolve().parents[3]
@@ -29,6 +31,9 @@ _MAYA_LEADS_FILE   = Path("/home/admin/agents/maya_agent1.0/data/leads.json")
 _MAYA_CONFIG_FILE  = Path("/home/admin/agents/maya_agent1.0/config/business.json")
 
 _BATCAVE_YAML      = _REPO_ROOT / "data" / "config" / "batcave.yaml"
+
+# Short-lived bearer tokens issued on successful PIN unlock: token → expiry ts
+_active_tokens: dict[str, float] = {}
 
 _WS_MAGIC          = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _CONNECTOR_MODULES = {
@@ -52,6 +57,22 @@ def _load_batcave_config() -> dict:
     except Exception:
         pass
     return {}
+
+
+def _issue_token(ttl: int = 3600) -> str:
+    """Issue a new bearer token valid for ttl seconds. Prunes expired tokens."""
+    now = time.time()
+    expired = [t for t, exp in _active_tokens.items() if exp <= now]
+    for t in expired:
+        del _active_tokens[t]
+    token = uuid.uuid4().hex
+    _active_tokens[token] = now + ttl
+    return token
+
+
+def _validate_token(token: str) -> bool:
+    exp = _active_tokens.get(token)
+    return bool(exp and exp > time.time())
 
 
 def _resolve_launcher() -> list[str]:
@@ -270,26 +291,61 @@ def _api_maya_summary() -> bytes:
 
 class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:  # type: ignore[override]
-        if self.path == "/ws/terminal":
+        path = self.path.split("?")[0]
+        if path == "/ws/terminal" or path.startswith("/ws/terminal/"):
             if self.headers.get("Upgrade", "").lower() == "websocket":
                 self._upgrade_to_terminal()
             else:
                 self.send_error(400, "WebSocket upgrade required for /ws/terminal")
             return
-        if self.path == "/api/vault-state":
+        if path == "/api/vault-state":
             self._send_json(_api_vault_state())
             return
-        if self.path == "/api/maya-summary":
+        if path == "/api/maya-summary":
             self._send_json(_api_maya_summary())
             return
-        if self.path.startswith("/api/connectors/"):
-            key = self.path[len("/api/connectors/"):]
+        if path.startswith("/api/connectors/"):
+            key = path[len("/api/connectors/"):]
             self._send_json(_api_connector(key))
             return
-        if self.path == "/api/ronin-awareness":
+        if path == "/api/ronin-awareness":
             self._send_json(_api_ronin_awareness())
             return
+        if path == "/api/auth/status":
+            from alfred.websites.auth import get_auth_status  # noqa: PLC0415
+            self._send_json(json.dumps(get_auth_status()).encode())
+            return
         super().do_GET()
+
+    def do_POST(self) -> None:
+        path = self.path.split("?")[0]
+        length = int(self.headers.get("Content-Length", 0))
+        body: dict = {}
+        if length > 0:
+            try:
+                body = json.loads(self.rfile.read(length))
+            except Exception:
+                body = {}
+        if path == "/api/auth/unlock":
+            from alfred.websites.auth import check_and_verify_pin  # noqa: PLC0415
+            pin = body.get("pin", "")
+            result = check_and_verify_pin(pin, allow_fallback=False)
+            if result.get("ok"):
+                result["session_token"] = _issue_token()
+            self._send_json(json.dumps(result).encode())
+            return
+        if path == "/api/auth/unlock-fallback":
+            from alfred.websites.auth import check_and_verify_pin  # noqa: PLC0415
+            if not body.get("override"):
+                self._send_json(json.dumps({"ok": False, "reason": "override_flag_required"}).encode())
+                return
+            pin = body.get("pin", "")
+            result = check_and_verify_pin(pin, allow_fallback=True)
+            if result.get("ok"):
+                result["session_token"] = _issue_token()
+            self._send_json(json.dumps(result).encode())
+            return
+        self.send_error(404)
 
     def _send_json(self, body: bytes) -> None:
         self.send_response(200)
@@ -300,6 +356,17 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _upgrade_to_terminal(self) -> None:
+        # PIN gate check
+        bc_cfg = _load_batcave_config()
+        require_pin = bc_cfg.get("batcave", {}).get("terminal", {}).get("auth", {}).get("require_pin", False)
+        if require_pin:
+            from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
+            qs = parse_qs(urlparse(self.path).query)
+            token = (qs.get("token") or [""])[0]
+            if not _validate_token(token):
+                self.send_error(401, "PIN gate: valid session token required")
+                return
+
         key = self.headers.get("Sec-WebSocket-Key", "")
         self.send_response(101, "Switching Protocols")
         self.send_header("Upgrade", "websocket")
