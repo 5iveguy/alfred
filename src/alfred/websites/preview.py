@@ -1,16 +1,319 @@
 """
-websites/preview.py — Local HTTP preview server.
-This is for local preview only, not production hosting.
+websites/preview.py — Local HTTP preview server with real terminal support.
+
+Serves static files on http://localhost:<port>/
+Exposes a real PTY terminal over WebSocket at ws://localhost:<port>/ws/terminal
+Exposes runtime API endpoints for Batcave:
+  GET /api/vault-state    → vault_state.json (shadow/freeze state, Batcave PID)
+  GET /api/maya-summary   → Maya lead summary (total, called/uncalled, config)
+
+Not for production hosting.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.server
+import json
 import os
+import select
+import signal
+import struct
 import sys
+import threading
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
+_REPO_ROOT         = Path(__file__).resolve().parents[3]
+_VAULT_STATE_PATH  = _REPO_ROOT / "data" / "vault_state.json"
+_MAYA_LEADS_FILE   = Path("/home/admin/agents/maya_agent1.0/data/leads.json")
+_MAYA_CONFIG_FILE  = Path("/home/admin/agents/maya_agent1.0/config/business.json")
 
+_BATCAVE_YAML      = _REPO_ROOT / "data" / "config" / "batcave.yaml"
+
+_WS_MAGIC          = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_CONNECTOR_MODULES = {
+    "meta-ads":  "alfred.connectors.meta_ads",
+    "instagram": "alfred.connectors.instagram",
+    "tiktok":    "alfred.connectors.tiktok",
+    "website":   "alfred.connectors.website_monitor",
+    "elena":     "alfred.connectors.elena",
+}
+
+
+# ── Batcave config helpers ────────────────────────────────────────────────────
+
+def _load_batcave_config() -> dict:
+    """Load batcave.yaml; return {} on any failure."""
+    try:
+        import yaml  # noqa: PLC0415
+        if _BATCAVE_YAML.exists():
+            with open(_BATCAVE_YAML, encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+    except Exception:
+        pass
+    return {}
+
+
+def _resolve_launcher() -> list[str]:
+    """Return the argv list for the terminal launcher.
+
+    Reads batcave.terminal.launcher from config (relative to repo root).
+    Falls back to ['/bin/bash', '--login'] if the configured script is absent
+    or not executable.
+    """
+    cfg = _load_batcave_config()
+    rel = cfg.get("batcave", {}).get("terminal", {}).get("launcher", "bin/batcave-alfred-terminal")
+    candidate = _REPO_ROOT / rel
+    if candidate.exists() and os.access(str(candidate), os.X_OK):
+        return [str(candidate)]
+    return ["/bin/bash", "--login"]
+
+
+# ── WebSocket helpers ─────────────────────────────────────────────────────────
+
+def _ws_accept(client_key: str) -> str:
+    combined = (client_key + _WS_MAGIC).encode()
+    return base64.b64encode(hashlib.sha1(combined).digest()).decode()
+
+
+def _recv_exact(conn, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = conn.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("connection closed")
+        buf += chunk
+    return buf
+
+
+def _ws_recv(conn) -> bytes | None:
+    """Read one WebSocket frame. Returns payload bytes, b'' for ping/pong, None on close/error."""
+    try:
+        hdr = _recv_exact(conn, 2)
+        opcode = hdr[0] & 0x0F
+        masked = (hdr[1] & 0x80) != 0
+        length = hdr[1] & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", _recv_exact(conn, 2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", _recv_exact(conn, 8))[0]
+        mask_key = _recv_exact(conn, 4) if masked else b"\x00\x00\x00\x00"
+        payload = _recv_exact(conn, length)
+        if masked:
+            payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+        if opcode == 0x8:
+            return None
+        if opcode == 0x9:
+            _ws_send(conn, b"", opcode=0xA)
+            return b""
+        return payload
+    except Exception:
+        return None
+
+
+def _ws_send(conn, data: bytes, opcode: int = 0x2) -> None:
+    """Send an unmasked WebSocket frame (server → client)."""
+    length = len(data)
+    if length < 126:
+        hdr = struct.pack("!BB", 0x80 | opcode, length)
+    elif length < 65536:
+        hdr = struct.pack("!BBH", 0x80 | opcode, 126, length)
+    else:
+        hdr = struct.pack("!BBQ", 0x80 | opcode, 127, length)
+    try:
+        conn.sendall(hdr + data)
+    except Exception:
+        pass
+
+
+# ── PTY terminal session ──────────────────────────────────────────────────────
+
+def _run_terminal_session(conn) -> None:
+    """
+    Spawn a real PTY bash session in the Alfred repo root.
+    Relay raw bytes between the WebSocket socket and the PTY until either side closes.
+    Runs in its own thread (via ThreadingHTTPServer).
+    """
+    try:
+        import pty
+    except ImportError:
+        _ws_send(conn, b"Error: pty module unavailable on this platform.\r\n")
+        return
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(str(_REPO_ROOT))
+        env = dict(os.environ)
+        env.setdefault("TERM", "xterm-256color")
+        env["ALFRED_REPO_ROOT"] = str(_REPO_ROOT)
+        launcher = _resolve_launcher()
+        os.execvpe(launcher[0], launcher, env)
+        sys.exit(1)
+
+    stop = threading.Event()
+
+    def pty_to_ws() -> None:
+        try:
+            while not stop.is_set():
+                r, _, _ = select.select([fd], [], [], 0.25)
+                if r:
+                    try:
+                        data = os.read(fd, 4096)
+                        if data:
+                            _ws_send(conn, data)
+                    except OSError:
+                        break
+        finally:
+            stop.set()
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    reader = threading.Thread(target=pty_to_ws, daemon=True)
+    reader.start()
+
+    try:
+        while not stop.is_set():
+            payload = _ws_recv(conn)
+            if payload is None:
+                break
+            if payload:
+                try:
+                    os.write(fd, payload)
+                except OSError:
+                    break
+    finally:
+        stop.set()
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except Exception:
+            pass
+        try:
+            os.close(fd)
+        except Exception:
+            pass
+        reader.join(timeout=2)
+
+
+# ── API helpers ───────────────────────────────────────────────────────────────
+
+def _api_vault_state() -> bytes:
+    """Serve vault_state.json as JSON. Returns empty object if unreadable."""
+    try:
+        if _VAULT_STATE_PATH.exists():
+            with open(_VAULT_STATE_PATH, encoding="utf-8") as f:
+                data = json.load(f)
+        else:
+            data = {}
+    except Exception:
+        data = {}
+    return json.dumps(data).encode()
+
+
+def _api_connector(provider_key: str) -> bytes:
+    """Serve normalized connector summary for the given provider key."""
+    module_path = _CONNECTOR_MODULES.get(provider_key)
+    if not module_path:
+        return json.dumps({"ok": False, "error": f"unknown provider: {provider_key}"}).encode()
+    try:
+        import importlib
+        mod = importlib.import_module(module_path)
+        return json.dumps(mod.get_summary()).encode()
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)}).encode()
+
+
+def _api_ronin_awareness() -> bytes:
+    """Serve Ronin v2 awareness fields."""
+    try:
+        from alfred.ronin_runtime import get_ronin_awareness
+        return json.dumps(get_ronin_awareness()).encode()
+    except Exception as exc:
+        return json.dumps({"error": str(exc)}).encode()
+
+
+def _api_maya_summary() -> bytes:
+    """Serve Maya lead summary: total/called/uncalled and config context."""
+    summary: dict = {
+        "available": False,
+        "total": 0,
+        "called": 0,
+        "uncalled": 0,
+        "industry": "",
+        "city": "",
+        "limit": 0,
+        "error": None,
+    }
+    try:
+        if _MAYA_LEADS_FILE.exists():
+            with open(_MAYA_LEADS_FILE, encoding="utf-8") as f:
+                leads = json.load(f)
+            if isinstance(leads, list):
+                total    = len(leads)
+                called   = sum(1 for l in leads if l.get("called"))
+                uncalled = total - called
+                summary.update({"available": True, "total": total,
+                                 "called": called, "uncalled": uncalled})
+        if _MAYA_CONFIG_FILE.exists():
+            with open(_MAYA_CONFIG_FILE, encoding="utf-8") as f:
+                cfg = json.load(f)
+            summary["industry"] = cfg.get("industry", "")
+            summary["city"]     = cfg.get("city", "")
+            summary["limit"]    = cfg.get("limit", 0)
+    except Exception as e:
+        summary["error"] = str(e)
+    return json.dumps(summary).encode()
+
+
+# ── HTTP handler ──────────────────────────────────────────────────────────────
+
+class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:  # type: ignore[override]
+        if self.path == "/ws/terminal":
+            if self.headers.get("Upgrade", "").lower() == "websocket":
+                self._upgrade_to_terminal()
+            else:
+                self.send_error(400, "WebSocket upgrade required for /ws/terminal")
+            return
+        if self.path == "/api/vault-state":
+            self._send_json(_api_vault_state())
+            return
+        if self.path == "/api/maya-summary":
+            self._send_json(_api_maya_summary())
+            return
+        if self.path.startswith("/api/connectors/"):
+            key = self.path[len("/api/connectors/"):]
+            self._send_json(_api_connector(key))
+            return
+        if self.path == "/api/ronin-awareness":
+            self._send_json(_api_ronin_awareness())
+            return
+        super().do_GET()
+
+    def _send_json(self, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _upgrade_to_terminal(self) -> None:
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", _ws_accept(key))
+        self.end_headers()
+        self.wfile.flush()
+        _run_terminal_session(self.connection)
+
+    def log_message(self, fmt: str, *args: object) -> None:  # type: ignore[override]
+        pass
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
 
 def serve_project(slug: str, port: int = 8000) -> None:
     public_dir = _REPO_ROOT / "artifacts" / "websites" / slug / "public"
@@ -23,14 +326,16 @@ def serve_project(slug: str, port: int = 8000) -> None:
         sys.exit(1)
 
     os.chdir(public_dir)
-    handler = http.server.SimpleHTTPRequestHandler
 
-    with http.server.HTTPServer(("", port), handler) as httpd:
-        print(f"\n  [local preview only — not production hosting]")
-        print(f"  URL     : http://localhost:{port}/")
-        print(f"  Serving : {public_dir}")
-        print(f"  Stop    : Ctrl+C\n")
-        try:
-            httpd.serve_forever()
-        except KeyboardInterrupt:
-            print("\n  Preview server stopped.")
+    server = http.server.ThreadingHTTPServer(("", port), _BatcaveHandler)
+    server.allow_reuse_address = True
+
+    print(f"\n  [local preview only — not production hosting]")
+    print(f"  URL      : http://localhost:{port}/")
+    print(f"  Terminal : ws://localhost:{port}/ws/terminal")
+    print(f"  Serving  : {public_dir}")
+    print(f"  Stop     : Ctrl+C\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  Preview server stopped.")

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="${ALFRED_REPO_ROOT:-/home/admin/alfred-v1}"
+VENV_DIR="${ALFRED_VENV_DIR:-$REPO_ROOT/venv}"
+VENV_BIN="$VENV_DIR/bin"
+ALFRED_BIN="${ALFRED_BIN:-$VENV_BIN/alfred}"
+
+if [ ! -d "$REPO_ROOT" ]; then
+  echo "BATCAVE TERMINAL ERROR: repo not found at $REPO_ROOT" >&2
+  exit 10
+fi
+
+cd "$REPO_ROOT"
+
+if [ -f "$VENV_BIN/activate" ]; then
+  # shellcheck disable=SC1091
+  source "$VENV_BIN/activate"
+fi
+
+export PATH="$VENV_BIN:$PATH"
+export PYTHONUNBUFFERED=1
+export ALFRED_REPO_ROOT="$REPO_ROOT"
+
+if [ ! -x "$ALFRED_BIN" ]; then
+  echo "BATCAVE TERMINAL ERROR: alfred binary not executable at $ALFRED_BIN" >&2
+  echo "Rebuild: python3 -m venv venv && source venv/bin/activate && pip install -e ." >&2
+  exit 11
+fi
+
+if [ "${1:-}" = "--shell" ]; then
+  exec "${SHELL:-/bin/bash}" -i
+fi
+
+if [ "$#" -gt 0 ]; then
+  exec "$ALFRED_BIN" "$@"
+fi
+
+exec "${SHELL:-/bin/bash}" -i
