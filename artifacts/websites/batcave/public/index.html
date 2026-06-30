@@ -1367,6 +1367,62 @@
       margin-bottom: 0.8rem;
     }
     .lv-back-btn:hover { background: var(--surface-2); color: var(--text); }
+    .lv-header {
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.8rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .lv-identity { display: flex; flex-direction: column; gap: 0.15rem; }
+    .lv-lane-name { font-size: 1.4rem; font-family: var(--mono); font-weight: 700; color: var(--text); margin: 0; }
+    .lv-owner-group { font-size: 0.7rem; color: var(--text-faint); font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.1em; }
+    .lv-purpose { font-size: 0.85rem; color: var(--text-muted); margin: 0; }
+    .lv-status-badges { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .lv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 0.8rem;
+    }
+    .lv-module {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      padding: 0.75rem 0.9rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .lv-module-title {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-faint);
+      padding-bottom: 0.35rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .lv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+    .lv-key { font-size: 0.77rem; color: var(--text-faint); font-family: var(--mono); flex-shrink: 0; }
+    .lv-val { font-size: 0.82rem; color: var(--text-muted); font-family: var(--mono); text-align: right; }
+    .lv-note { font-size: 0.74rem; color: var(--text-faint); font-style: italic; margin-top: 0.2rem; }
+    .lv-task-list { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.3rem; }
+    .lv-task-item { font-size: 0.77rem; color: var(--text-muted); font-family: var(--mono); padding: 0.18rem 0; border-bottom: 1px solid var(--border); }
+    .lv-task-item:last-child { border-bottom: none; }
+    .lv-terminal-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+    .lv-platform-strip {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.77rem;
+      font-family: var(--mono);
+    }
+    .lv-platform-strip:last-child { border-bottom: none; }
+    .lv-platform-name { color: var(--text-muted); min-width: 90px; }
+    .lv-platform-state { color: var(--text-faint); font-size: 0.7rem; }
 
     /* ─── Card tabs ─── */
     .card-tabs {
@@ -2486,17 +2542,66 @@
       <div class="ap-lane-grid" id="ap-lane-grid"></div>
     </div>
 
-    <!-- ── Lane View Shell (content added in Commit 13) ── -->
+    <!-- ── Lane View ── -->
     <div id="page-lane" class="ap-page" style="display:none;">
-      <button class="lv-back-btn" type="button" id="lv-back-btn">← All Profit</button>
-      <div id="lv-content"></div>
+      <div class="lv-header">
+        <button class="lv-back-btn" type="button" id="lv-back-btn">← All Profit</button>
+        <div class="lv-identity">
+          <h1 class="lv-lane-name" id="lv-lane-name">—</h1>
+          <span class="lv-owner-group" id="lv-owner-group"></span>
+          <p class="lv-purpose" id="lv-purpose"></p>
+        </div>
+        <div class="lv-status-badges" id="lv-status-badges"></div>
+      </div>
+
+      <div class="lv-grid">
+
+        <div class="lv-module" id="lv-overview">
+          <div class="lv-module-title">Overview</div>
+          <div class="lv-row"><span class="lv-key">Platforms</span><span class="lv-val" id="lv-platforms-list">—</span></div>
+          <div class="lv-row"><span class="lv-key">Offers</span><span class="lv-val" id="lv-offers-list">—</span></div>
+          <div class="lv-row"><span class="lv-key">Ronin</span><span class="lv-val" id="lv-ronin-flag">—</span></div>
+        </div>
+
+        <div class="lv-module" id="lv-operations">
+          <div class="lv-module-title">Operations</div>
+          <div class="lv-row"><span class="lv-key">Open Tasks</span><span class="lv-val" id="lv-open-tasks">—</span></div>
+          <div class="lv-row"><span class="lv-key">Blocked</span><span class="lv-val" id="lv-blocked">—</span></div>
+          <div class="lv-row"><span class="lv-key">Delegated</span><span class="lv-val" id="lv-delegated">—</span></div>
+          <div class="lv-task-list" id="lv-task-list"></div>
+          <div class="lv-terminal-chips" id="lv-terminal-chips"></div>
+        </div>
+
+        <div class="lv-module" id="lv-content">
+          <div class="lv-module-title">Content</div>
+          <div class="lv-row"><span class="lv-key">Ideas</span><span class="lv-val" id="lv-c-ideas">—</span></div>
+          <div class="lv-row"><span class="lv-key">In Progress</span><span class="lv-val" id="lv-c-progress">—</span></div>
+          <div class="lv-row"><span class="lv-key">Ready to Post</span><span class="lv-val" id="lv-c-ready">—</span></div>
+          <div class="lv-row"><span class="lv-key">Published</span><span class="lv-val" id="lv-c-published">—</span></div>
+        </div>
+
+        <div class="lv-module" id="lv-protection">
+          <div class="lv-module-title">Protection</div>
+          <div class="lv-row"><span class="lv-key">Ronin Installed</span><span class="lv-val" id="lv-ronin-installed">—</span></div>
+          <div class="lv-row"><span class="lv-key">Last Scan</span><span class="lv-val" id="lv-last-scan">—</span></div>
+          <div class="lv-row"><span class="lv-key">Posture</span><span class="lv-val" id="lv-posture">—</span></div>
+          <div class="lv-row"><span class="lv-key">Issues</span><span class="lv-val" id="lv-issues">—</span></div>
+          <div id="lv-protection-note" class="lv-note"></div>
+        </div>
+
+        <div class="lv-module" id="lv-platform-strips">
+          <div class="lv-module-title">Platforms</div>
+          <div id="lv-platform-strip-list"></div>
+        </div>
+
+      </div>
     </div>
 
     <footer class="shell-footer">
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 16:09 UTC · read-only shell
+        Alfred · 2026-06-30 16:10 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -3197,6 +3302,138 @@
             if (el('stat-content'))     el('stat-content').textContent     = mark !== null ? mark : d.content_backlog;
           })
           .catch(() => {});
+      }
+
+      function loadLaneView(slug) {
+        // Find lane in already-fetched portfolio lanes (or fetch if needed)
+        function _populate(lane) {
+          const id = s => document.getElementById(s);
+          if (id('lv-lane-name'))    id('lv-lane-name').textContent   = lane.label || lane.slug;
+          if (id('lv-owner-group'))  id('lv-owner-group').textContent = lane.owner_group || '';
+          if (id('lv-purpose'))      id('lv-purpose').textContent     = lane.purpose || '';
+          if (id('lv-platforms-list')) id('lv-platforms-list').textContent = (lane.platforms || []).join(', ') || '—';
+          if (id('lv-offers-list'))    id('lv-offers-list').textContent   = (lane.offers || []).join(', ') || '—';
+          if (id('lv-ronin-flag'))     id('lv-ronin-flag').textContent    = lane.ronin_installed ? 'Installed' : 'Not installed';
+          if (id('lv-ronin-installed')) id('lv-ronin-installed').textContent = lane.ronin_installed ? 'Yes' : 'No';
+
+          // Terminal preset chips
+          const chipContainer = id('lv-terminal-chips');
+          if (chipContainer) {
+            chipContainer.innerHTML = '';
+            (lane.terminal_presets || []).forEach(p => {
+              const chip = document.createElement('button');
+              chip.className = 'term-chip';
+              chip.type = 'button';
+              chip.dataset.cmd = p.cmd;
+              chip.textContent = p.label;
+              chip.addEventListener('click', () => sendToTerminal(p.cmd, false));
+              chipContainer.appendChild(chip);
+            });
+          }
+
+          // Platform strips
+          const stripList = id('lv-platform-strip-list');
+          if (stripList) {
+            stripList.innerHTML = '';
+            const plats = lane.platforms || [];
+            if (!plats.length) {
+              stripList.innerHTML = '<div class="lv-note">No platforms configured.</div>';
+            } else {
+              plats.forEach(p => {
+                const strip = document.createElement('div');
+                strip.className = 'lv-platform-strip';
+                strip.dataset.platform = p;
+                strip.innerHTML = '<span class="lv-platform-name">' + p + '</span><span class="lv-platform-state">links / workflow state pending</span>';
+                stripList.appendChild(strip);
+              });
+            }
+          }
+
+          // Load DB counts
+          fetch('/api/lanes/' + slug + '/summary')
+            .then(r => r.json())
+            .then(d => {
+              const unavail = d.db_available === false;
+              if (id('lv-open-tasks')) id('lv-open-tasks').textContent = unavail ? '—' : (d.open_tasks ?? '—');
+              if (id('lv-blocked'))    id('lv-blocked').textContent    = unavail ? '—' : (d.blocked_tasks ?? '—');
+              if (id('lv-delegated'))  id('lv-delegated').textContent  = '—';
+              if (id('lv-c-ideas'))    id('lv-c-ideas').textContent    = unavail ? '—' : (d.content_ideas ?? '—');
+              if (id('lv-c-progress')) id('lv-c-progress').textContent = '—';
+              if (id('lv-c-ready'))    id('lv-c-ready').textContent    = '—';
+              if (id('lv-c-published'))id('lv-c-published').textContent= '—';
+            })
+            .catch(() => {});
+
+          // Load tasks
+          fetch('/api/lanes/' + slug + '/tasks')
+            .then(r => r.json())
+            .then(tasks => {
+              const taskList = id('lv-task-list');
+              if (!taskList) return;
+              taskList.innerHTML = '';
+              const rows = (tasks || []).slice(0, 5);
+              if (!rows.length) {
+                taskList.innerHTML = '<div class="lv-note">No open tasks.</div>';
+              } else {
+                rows.forEach(t => {
+                  const item = document.createElement('div');
+                  item.className = 'lv-task-item';
+                  item.textContent = t.title || '(no title)';
+                  taskList.appendChild(item);
+                });
+              }
+            })
+            .catch(() => {});
+
+          // Protection: Ronin awareness (read-only)
+          if (lane.ronin_installed) {
+            fetch('/api/vault-state')
+              .then(r => r.json())
+              .then(vs => {
+                const note = id('lv-protection-note');
+                if (vs.freeze_on) {
+                  if (id('lv-posture')) id('lv-posture').textContent = 'FROZEN';
+                  if (id('lv-last-scan')) id('lv-last-scan').textContent = '—';
+                  if (id('lv-issues')) id('lv-issues').textContent = '—';
+                  if (note) note.textContent = 'Vault frozen — posture display suppressed.';
+                  return;
+                }
+                if (vs.shadow_on) {
+                  if (note) note.textContent = 'Shadow mode — detail blurred.';
+                }
+                fetch('/api/ronin-awareness')
+                  .then(r => r.json())
+                  .then(ra => {
+                    if (id('lv-posture'))   id('lv-posture').textContent   = ra.posture_level || '—';
+                    if (id('lv-last-scan')) id('lv-last-scan').textContent = ra.last_scan_ts ? ra.last_scan_ts.slice(0, 10) : '—';
+                    if (id('lv-issues'))    id('lv-issues').textContent    = ra.open_incidents ?? '—';
+                  })
+                  .catch(() => {
+                    if (id('lv-posture')) id('lv-posture').textContent = 'unavailable';
+                    if (id('lv-protection-note')) id('lv-protection-note').textContent = 'Ronin awareness unavailable.';
+                  });
+              })
+              .catch(() => {});
+          } else {
+            const note = id('lv-protection-note');
+            if (note) note.textContent = 'Ronin not configured for this lane.';
+            ['lv-posture','lv-last-scan','lv-issues'].forEach(eid => { const el = id(eid); if (el) el.textContent = 'N/A'; });
+          }
+        }
+
+        const existing = _portfolioLanes.find(l => l.slug === slug);
+        if (existing) {
+          _populate(existing);
+        } else {
+          fetch('/api/portfolio/lanes')
+            .then(r => r.json())
+            .then(lanes => {
+              _portfolioLanes = lanes || [];
+              const lane = lanes.find(l => l.slug === slug);
+              if (lane) _populate(lane);
+            })
+            .catch(() => {});
+        }
       }
 
       document.getElementById('ap-filter-scope')?.addEventListener('change', applyLaneFilters);
