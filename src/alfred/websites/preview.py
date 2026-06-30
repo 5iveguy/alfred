@@ -355,6 +355,30 @@ def _alfred_db_query(sql: str, params: tuple = ()) -> list:
                 pass
 
 
+def _api_batcave_health() -> bytes:
+    """Health check for Batcave workspace: launcher, auth state, active sessions."""
+    try:
+        from alfred.websites.auth import get_auth_status  # noqa: PLC0415
+        auth = get_auth_status()
+    except Exception:
+        auth = {}
+
+    cfg = _load_batcave_config()
+    launcher_rel = cfg.get("batcave", {}).get("terminal", {}).get("launcher", "")
+    launcher_path = str(_REPO_ROOT / launcher_rel) if launcher_rel else ""
+    launcher_ok = bool(launcher_path and __import__("os").path.isfile(launcher_path) and __import__("os").access(launcher_path, __import__("os").X_OK))
+
+    return json.dumps({
+        "launcher_ok":       launcher_ok,
+        "launcher_path":     launcher_path,
+        "training_mode":     auth.get("training_mode", False),
+        "require_pin":       auth.get("require_pin", False),
+        "session_pin_set":   auth.get("session_pin_set", False),
+        "operator_pin_set":  auth.get("operator_pin_set", False),
+        "sessions_active":   _SESSIONS.count_active(),
+    }).encode()
+
+
 def _api_hq_summary() -> bytes:
     """Top-strip counts for All Profit homepage, sourced from Alfred DB."""
     try:
@@ -594,6 +618,9 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/auth/status":
             from alfred.websites.auth import get_auth_status  # noqa: PLC0415
             self._send_json(json.dumps(get_auth_status()).encode())
+            return
+        if path == "/api/batcave/health":
+            self._send_json(_api_batcave_health())
             return
         if path == "/api/terminals":
             _SESSIONS.prune_dead()

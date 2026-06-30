@@ -905,6 +905,18 @@
       body::before { opacity: 0.6; }
     }
 
+    /* ─── Health banners ─── */
+    #health-banners { display: flex; flex-direction: column; gap: 0.4rem; }
+    .health-banner {
+      padding: 0.4rem 0.8rem;
+      border-radius: var(--radius-xs);
+      font-size: 0.78rem;
+      font-family: var(--mono);
+    }
+    .health-banner code { font-family: var(--mono); opacity: 0.85; }
+    .health-banner-warn { background: rgba(229,192,123,0.09); border: 1px solid #e5c07b; color: #e5c07b; }
+    .health-banner-info { background: rgba(86,182,194,0.08); border: 1px solid var(--accent-cyan); color: var(--accent-cyan); }
+
     /* ─── HQ deck strip ─── */
     .hq-deck {
       display: flex;
@@ -1683,6 +1695,16 @@
 
     <main class="command-floor">
 
+      <div id="health-banners" style="display:none;">
+        <div class="health-banner health-banner-warn" id="hb-launcher" style="display:none;">
+          ⚠ Batcave launcher missing — terminal connections will fall back to plain bash.
+          Run: <code>alfred batcave status</code> to diagnose.
+        </div>
+        <div class="health-banner health-banner-info" id="hb-training" style="display:none;">
+          ○ Training mode active — PIN gate disabled. Run: <code>alfred batcave training-mode disable</code> to restore.
+        </div>
+      </div>
+
       <div class="hq-deck" id="hq-deck">
         <span class="state-pill">GOTHAM WATCH</span>
         <span class="state-pill">RONIN ELEVATED</span>
@@ -2294,7 +2316,7 @@
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 16:00 UTC · read-only shell
+        Alfred · 2026-06-30 16:02 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -2898,6 +2920,31 @@
         drawer.style.display = shown ? 'none' : '';
         if (!shown) loadDraftList();
       });
+
+      /* ── Batcave health banner ── */
+      function checkBatcaveHealth() {
+        fetch('/api/batcave/health')
+          .then(r => r.json())
+          .then(h => {
+            const bannerWrap = document.getElementById('health-banners');
+            const lbanner = document.getElementById('hb-launcher');
+            const tbanner = document.getElementById('hb-training');
+            let anyVisible = false;
+            if (lbanner) {
+              const show = h.launcher_ok === false;
+              lbanner.style.display = show ? '' : 'none';
+              if (show) anyVisible = true;
+            }
+            if (tbanner) {
+              const show = !!h.training_mode;
+              tbanner.style.display = show ? '' : 'none';
+              if (show) anyVisible = true;
+            }
+            if (bannerWrap) bannerWrap.style.display = anyVisible ? '' : 'none';
+          })
+          .catch(() => {});
+      }
+      checkBatcaveHealth();
 
       loadNoteTypes();
 

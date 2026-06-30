@@ -14,6 +14,11 @@ import argparse
 import sys
 
 from .db import get_connection, init_db, repair_bad_area_values
+from .repair import cmd_repair
+from .vault import (
+    cmd_vault_export, cmd_vault_config_show, cmd_vault_config_set, cmd_vault_seed,
+    cmd_vault_open, cmd_vault_close, cmd_vault_status, cmd_vault_health,
+)
 from .helpers import did_you_mean, validate_area, VALID_AREAS, AREAS_DISPLAY, format_tags
 from .websites.registry import OWNER_TYPES, STATUSES, SITE_KINDS
 
@@ -58,6 +63,9 @@ from .ronin_runtime import (
     cmd_ronin_monitor_status, cmd_ronin_monitor_start,
     cmd_ronin_monitor_stop, cmd_ronin_monitor_restart,
     cmd_ronin_monitor_dashboard,
+    cmd_ronin_vault_shadow, cmd_ronin_vault_unshadow,
+    cmd_ronin_vault_freeze, cmd_ronin_vault_unfreeze,
+    cmd_ronin_vault_status,
 )
 from .maya_ops import (
     cmd_maya_target, cmd_maya_set, cmd_maya_run, cmd_maya_calls,
@@ -65,7 +73,17 @@ from .maya_ops import (
     cmd_maya_reset_day, cmd_maya_analyze,
 )
 from .elena_ops import cmd_elena_health, cmd_elena_logs
+from .elena_client import cmd_elena_connect
+from .websites.auth import (
+    set_session_pin, set_operator_pin, clear_all_pins,
+    enable_training_mode, disable_training_mode, get_auth_status,
+)
 from .perf import cmd_perf
+from .clients import list_clients, show_client
+from .telegram_intake import cmd_telegram_intake_run
+from .telegram_agents import cmd_telegram_setup, cmd_telegram_check, cmd_telegram_run
+from .notion.client_mirror import cmd_notion_client_sync
+from .delivery import cmd_task_deliver
 
 # ── YouTube / Websites / Publish (lazy — optional deps) ──────────────────────
 try:
@@ -109,6 +127,7 @@ try:
         cmd_content_create_from_preset,
         cmd_publish_due,
     )
+    from .notion.entrypoints import add_common_content_fields
     _NOTION_AVAILABLE = True
 except ImportError:
     _NOTION_AVAILABLE = False
@@ -148,7 +167,47 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("init-db",      help="Initialize the Alfred database")
     sub.add_parser("area-list",    help="List standard area slugs")
     sub.add_parser("repair-areas", help="Fix corrupted multi-word area values")
+
+    rp = sub.add_parser("repair", help="Verify and repair Alfred-owned local state (DB, config, safety audit)")
+    rp.add_argument("--dry-run", dest="dry_run", action="store_true",
+                     help="Report only — make no writes")
+    rp.add_argument("--scope", choices=["db", "config", "safety", "all"], default="all",
+                     help="Limit repair to one area (default: all)")
+    rp.add_argument("--strict", action="store_true",
+                     help="Exit non-zero if any warnings or blockers remain unresolved")
+
     sub.add_parser("hq",           help="Command center — morning opener (all agents + GOTHAM STATE)")
+
+    # ── vault export (flat legacy commands) ──────────────────────────────────
+    ve = sub.add_parser("vault-export",       help="Create vault folder structure at configured export root")
+    ve.add_argument("--dry-run", dest="dry_run", action="store_true", help="Show what would be created without writing")
+    sub.add_parser("vault-config-show",       help="Show vault export configuration (root path + folders)")
+    vcs = sub.add_parser("vault-config-set",  help="Set vault export root path in data/config/export.yaml")
+    vcs.add_argument("path",                  help="Absolute path for vault root (e.g. /mnt/Chromeos/MyFiles/unionsine)")
+    vs = sub.add_parser("vault-seed",         help="Copy note templates from data/vault-templates/ into vault export root")
+    vs.add_argument("--dry-run", dest="dry_run", action="store_true", help="Show what would be copied without writing")
+    vs.add_argument("--config", dest="config_path", default=None, metavar="PATH",
+                    help="Alternate export.yaml config path (default: data/config/export.yaml)")
+
+    # ── vault (Batcave surface: open / close / status / health) ──────────────
+    vault_p   = sub.add_parser("vault", help="Vault and Batcave surface commands (open/close/status/health)")
+    vault_sub = vault_p.add_subparsers(dest="vault_subcommand", metavar="subcommand")
+    vault_sub.add_parser("open",   help="Launch Batcave local website surface")
+    vault_sub.add_parser("close",  help="Stop managed Batcave local website surface")
+    vault_sub.add_parser("status", help="Report vault and Batcave operational state")
+    vault_sub.add_parser("health", help="Report vault and Batcave dependency health")
+
+    # ── batcave (terminal auth, PIN, training mode) ───────────────────────────
+    bc_p   = sub.add_parser("batcave", help="Batcave workspace config: PIN, training mode, status")
+    bc_sub = bc_p.add_subparsers(dest="batcave_subcommand", metavar="subcommand")
+    bc_setup = bc_sub.add_parser("setup-pin", help="Set operator fallback PIN (prompts if --pin omitted)")
+    bc_setup.add_argument("--pin", help="PIN to set (prompted securely if omitted)")
+    bc_sess  = bc_sub.add_parser("set-session-pin", help="Set session-scoped PIN and disable training mode")
+    bc_sess.add_argument("--pin", help="PIN to set (prompted securely if omitted)")
+    bc_sub.add_parser("clear-pin",      help="Clear all PINs (both session and operator hashes)")
+    bc_train = bc_sub.add_parser("training-mode", help="Enable or disable training mode")
+    bc_train.add_argument("action", choices=["enable", "disable"], help="enable or disable")
+    bc_sub.add_parser("status", help="Print Batcave config summary and auth state")
 
     # ── projects ──────────────────────────────────────────────────────────────
     sub.add_parser("project-add", help="Add a new project")
@@ -276,8 +335,8 @@ def build_parser() -> argparse.ArgumentParser:
     _nc = sub.add_parser("notion-create", help="[Notion] Start a new content idea")
     _nc.add_argument("title", nargs="?", default=None)
     _nc.add_argument("--idea-name", dest="idea_name", help="[DEPRECATED] Use --title instead")
-    _nc.add_argument("--series"); _nc.add_argument("--priority")
-    _nc.add_argument("--platform"); _nc.add_argument("--slug")
+    add_common_content_fields(_nc)
+    _nc.add_argument("--platform")
     _nc.add_argument("--dry-run", dest="dry_run", action="store_true")
     _nc.add_argument("--verbose", action="store_true")
     _nc.add_argument("--open",    action="store_true")
@@ -285,7 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
     _nu = sub.add_parser("notion-update", help="[Notion] Update a content record")
     _nu.add_argument("identifier")
     _nu.add_argument("--title"); _nu.add_argument("--idea-name", dest="idea_name", help="[DEPRECATED] Use --title instead")
-    _nu.add_argument("--series"); _nu.add_argument("--priority"); _nu.add_argument("--slug")
+    add_common_content_fields(_nu)
     _nu.add_argument("--dry-run", dest="dry_run", action="store_true")
     _nu.add_argument("--verbose", action="store_true")
     _nu.add_argument("--open",    action="store_true")
@@ -320,8 +379,11 @@ def build_parser() -> argparse.ArgumentParser:
     _nd = sub.add_parser("notion-doctor", help="[Notion] Verify environment and connectivity")
     _nd.add_argument("--verbose", action="store_true")
 
-    _ncfp = sub.add_parser("notion-create-from-preset", help="[Notion] Create a content idea using a Hermes preset")
-    _ncfp.add_argument("--preset",      required=True,  help="Preset name (e.g. podcast-episode, movie-review, tv-recap, hot-take, short-social)")
+    _ncfp = sub.add_parser(
+        "notion-create-from-preset",
+        help="[Notion] Create a content idea using a Hermes preset (no flags = interactive wizard)",
+    )
+    _ncfp.add_argument("--preset",      default=None,   help="Preset name (e.g. podcast-episode, movie-review, tv-recap, hot-take, short-social). Prompted if omitted along with --title.")
     _ncfp.add_argument("--title",       default=None,   help="Page title (canonical idea field)")
     _ncfp.add_argument("--idea-name",   dest="idea_name", default=None, help="[DEPRECATED] Use --title instead")
     _ncfp.add_argument("--series",      default=None,   help="Series / Format override")
@@ -415,6 +477,17 @@ def build_parser() -> argparse.ArgumentParser:
     rmon_sub.add_parser("restart",   help="Restart ronin.service + ronin-watchdog.service")
     rmon_sub.add_parser("dashboard", help="Full monitoring dashboard snapshot")
 
+    rvault_p   = ronin_sub.add_parser(
+        "vault",
+        help="Batcave-scoped vault protection (shadow / unshadow / freeze / unfreeze / status)",
+    )
+    rvault_sub = rvault_p.add_subparsers(dest="ronin_vault_action", metavar="action")
+    rvault_sub.add_parser("shadow",   help="Apply Batcave privacy mode")
+    rvault_sub.add_parser("unshadow", help="Restore normal Batcave UI")
+    rvault_sub.add_parser("freeze",   help="Apply Batcave execution brake")
+    rvault_sub.add_parser("unfreeze", help="Restore normal Batcave execution")
+    rvault_sub.add_parser("status",   help="Report Batcave protection state")
+
     # ── Maya operations ───────────────────────────────────────────────────────
     sub.add_parser("maya-target",    help="[Maya] Show current lead-gen target config")
 
@@ -443,6 +516,50 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("elena-health", help="[Elena] Service health and lead status overview")
     elo = sub.add_parser("elena-logs",   help="[Elena] Recent log/activity output")
     elo.add_argument("--lines", type=int, default=50)
+    elc = sub.add_parser("elena-connect", help="[Elena] Configure Alfred's API credentials for Elena's control API")
+    elc.add_argument("--base-url", dest="base_url", default=None, help="e.g. http://127.0.0.1:3000")
+    elc.add_argument("--token",    dest="token",    default=None, help="token from Elena's .api_token file")
+
+    # ── Telegram client intake pipeline ────────────────────────────────────────
+    sub.add_parser("client-list", help="[Clients] List onboarded clients (SQLite identity store)")
+    cs = sub.add_parser("client-show", help="[Clients] Show one client's detail")
+    cs.add_argument("client_id", help="e.g. GA-XXXXX")
+
+    tir = sub.add_parser("telegram-intake-run", help="[Clients] Run the Telegram client-intake polling bot")
+    tir.add_argument("--max-iterations", dest="max_iterations", type=int, default=None,
+                      help="Stop after N poll iterations (default: run forever)")
+    tir.add_argument("--poll-interval", dest="poll_interval", type=float, default=2.0,
+                      help="Seconds between polls (default: 2.0)")
+
+    # ── Agent-aware Telegram surface (setup/check/run across Telegram-facing agents) ──
+    tg_p   = sub.add_parser("telegram", help="[Telegram] Agent-aware setup/check/run across Telegram-facing agents (intake, briefing, alfred)")
+    tg_sub = tg_p.add_subparsers(dest="telegram_subcommand", metavar="subcommand")
+
+    tgs = tg_sub.add_parser("setup", help="Configure/update Telegram-facing settings for selected agents")
+    tgs.add_argument("--agents", required=True, help="Comma-separated agent names (intake,briefing,alfred) or 'all'")
+    tgs.add_argument("--username", default=None, help="Bot username to resolve into website deep links (intake/alfred)")
+    tgs.add_argument("--run-tests", dest="run_tests", action="store_true", help="Run the local test suite after setup")
+    tgs.add_argument("--dry-run", dest="dry_run", action="store_true", help="Show planned changes without writing")
+
+    tgc = tg_sub.add_parser("check", help="Verify Telegram-facing readiness for selected agents")
+    tgc.add_argument("--agents", required=True, help="Comma-separated agent names (intake,briefing,alfred) or 'all'")
+    tgc.add_argument("--run-tests", dest="run_tests", action="store_true", help="Run relevant tests as part of the check")
+    tgc.add_argument("--fast", action="store_true", help="Skip slower checks (file reads, tests) for a quick pass")
+
+    tgr = tg_sub.add_parser("run", help="Run one Telegram runtime surface")
+    tgr.add_argument("--agent", required=True, help="Agent name to run (currently: intake)")
+    tgr.add_argument("--max-iterations", dest="max_iterations", type=int, default=None,
+                      help="Stop after N poll iterations (default: run forever)")
+    tgr.add_argument("--poll-interval", dest="poll_interval", type=float, default=2.0,
+                      help="Seconds between polls (default: 2.0)")
+
+    sub.add_parser("notion-client-sync", help="[Clients] Best-effort mirror of SQLite clients into the Notion Client DB")
+
+    td = sub.add_parser("task-deliver", help="[Clients] Deliver a client task: writes Notion Delivery Status + Dropbox Link, marks the task done, notifies the client")
+    td.add_argument("task_id", type=int)
+    td.add_argument("--dropbox-link", dest="dropbox_link", required=True, help="Operator-supplied, delivery-scoped Dropbox link")
+    td.add_argument("--note", dest="note", default=None, help="Optional note appended to the delivery audit trail")
+    td.add_argument("--force-redeliver", dest="force_redeliver", action="store_true", help="Allow re-sending the exact same link already recorded for this task")
 
     # ── Briefing pipeline ─────────────────────────────────────────────────────
     bf   = sub.add_parser("briefing-fetch",  help="[Briefing] Fetch from all configured sources")
@@ -692,10 +809,90 @@ def main() -> None:
         print(f"Repaired {fixed} record(s)." if fixed else "No corrupted area values found.")
         return
 
+    if args.command == "repair":
+        cmd_repair(args)
+        return
+
     if args.command == "area-list":
         print("=== Standard Areas ===")
         for area in sorted(VALID_AREAS):
             print(f"  {area}")
+        return
+
+    # ── vault export (flat) ───────────────────────────────────────────────────
+    if args.command == "vault-export":
+        cmd_vault_export(dry_run=getattr(args, "dry_run", False)); return
+    if args.command == "vault-config-show":
+        cmd_vault_config_show(); return
+    if args.command == "vault-config-set":
+        cmd_vault_config_set(args.path); return
+    if args.command == "vault-seed":
+        cmd_vault_seed(
+            dry_run=getattr(args, "dry_run", False),
+            config_path=getattr(args, "config_path", None),
+        ); return
+
+    # ── vault (Batcave surface group) ─────────────────────────────────────────
+    if args.command == "vault":
+        vsub = getattr(args, "vault_subcommand", None)
+        if not vsub:
+            parser.parse_args(["vault", "--help"])
+            return
+        _VAULT_DISPATCH = {
+            "open":   cmd_vault_open,
+            "close":  cmd_vault_close,
+            "status": cmd_vault_status,
+            "health": cmd_vault_health,
+        }
+        vfn = _VAULT_DISPATCH.get(vsub)
+        if vfn:
+            vfn()
+        else:
+            print(f"  Unknown vault subcommand: '{vsub}'")
+            print("  Subcommands: open | close | status | health")
+            sys.exit(1)
+        return
+
+    if args.command == "batcave":
+        bcsub = getattr(args, "batcave_subcommand", None)
+        if not bcsub:
+            parser.parse_args(["batcave", "--help"])
+            return
+        if bcsub == "setup-pin":
+            import getpass as _gp
+            pin = getattr(args, "pin", None) or _gp.getpass("  Operator fallback PIN: ")
+            if not pin.strip():
+                print("  Error: PIN cannot be empty."); sys.exit(1)
+            set_operator_pin(pin.strip())
+            print("  Operator fallback PIN set.")
+        elif bcsub == "set-session-pin":
+            import getpass as _gp2
+            pin = getattr(args, "pin", None) or _gp2.getpass("  Session PIN: ")
+            if not pin.strip():
+                print("  Error: PIN cannot be empty."); sys.exit(1)
+            set_session_pin(pin.strip())
+            print("  Session PIN set. Training mode cleared.")
+        elif bcsub == "clear-pin":
+            clear_all_pins()
+            print("  All PINs cleared.")
+        elif bcsub == "training-mode":
+            action = getattr(args, "action", None)
+            if action == "enable":
+                enable_training_mode()
+                print("  Training mode enabled. Session PIN cleared.")
+            elif action == "disable":
+                disable_training_mode()
+                print("  Training mode disabled.")
+        elif bcsub == "status":
+            import json as _json
+            status = get_auth_status()
+            print("  ── Batcave Auth Status ──")
+            for k, v in status.items():
+                print(f"  {k:<28} {v}")
+        else:
+            print(f"  Unknown batcave subcommand: '{bcsub}'")
+            print("  Subcommands: setup-pin | set-session-pin | clear-pin | training-mode | status")
+            sys.exit(1)
         return
 
     # ── agents (no DB connection needed) ─────────────────────────────────────
@@ -732,6 +929,27 @@ def main() -> None:
             else:
                 print(f"  Unknown monitor action: '{mon_action}'")
                 print("  Actions: status | start | stop | restart | dashboard")
+                sys.exit(1)
+            return
+
+        if sub == "vault":
+            _RONIN_VAULT_DISPATCH = {
+                "shadow":   cmd_ronin_vault_shadow,
+                "unshadow": cmd_ronin_vault_unshadow,
+                "freeze":   cmd_ronin_vault_freeze,
+                "unfreeze": cmd_ronin_vault_unfreeze,
+                "status":   cmd_ronin_vault_status,
+            }
+            vault_action = getattr(args, "ronin_vault_action", None)
+            if not vault_action:
+                parser.parse_args(["ronin", "vault", "--help"])
+                return
+            vfn = _RONIN_VAULT_DISPATCH.get(vault_action)
+            if vfn:
+                vfn()
+            else:
+                print(f"  Unknown ronin vault action: '{vault_action}'")
+                print("  Actions: shadow | unshadow | freeze | unfreeze | status")
                 sys.exit(1)
             return
 
@@ -779,6 +997,30 @@ def main() -> None:
         cmd_elena_health(); return
     if args.command == "elena-logs":
         cmd_elena_logs(args.lines); return
+    if args.command == "elena-connect":
+        cmd_elena_connect(args); return
+
+    if args.command == "telegram-intake-run":
+        cmd_telegram_intake_run(args); return
+
+    if args.command == "telegram":
+        sub = getattr(args, "telegram_subcommand", None)
+        if not sub:
+            parser.parse_args(["telegram", "--help"])
+            return
+        _TELEGRAM_DISPATCH = {
+            "setup": cmd_telegram_setup,
+            "check": cmd_telegram_check,
+            "run":   cmd_telegram_run,
+        }
+        handler = _TELEGRAM_DISPATCH.get(sub)
+        if handler:
+            handler(args)
+        else:
+            print(f"  Unknown telegram subcommand: '{sub}'")
+            print("  Run: alfred telegram --help  to see all subcommands.")
+            sys.exit(1)
+        return
 
     # ── YouTube ───────────────────────────────────────────────────────────────
     if args.command == "youtube-upload":
@@ -922,6 +1164,11 @@ def main() -> None:
         elif args.command == "coaching-list":     cmd_coaching_list(conn, args)
         elif args.command == "coaching-show":     cmd_coaching_show(conn, args)
         elif args.command == "coaching-taskify":  cmd_coaching_taskify(conn, args)
+
+        elif args.command == "client-list": list_clients(conn)
+        elif args.command == "client-show": show_client(conn, args.client_id)
+        elif args.command == "notion-client-sync": cmd_notion_client_sync(conn)
+        elif args.command == "task-deliver": cmd_task_deliver(conn, args)
 
     finally:
         conn.close()
