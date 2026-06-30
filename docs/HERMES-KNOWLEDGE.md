@@ -598,3 +598,27 @@ Adapter verification protocol (before setting wired: true):
 
 Status: learning (template registry shipped; 4 templates verified wired)
 
+---
+
+## Skill: Batcave All Profit Homepage and Lane View
+Last updated: 2026-06-30
+
+Context:
+Batcave's default landing is the All Profit homepage (`#home`), not the legacy section-scroll layout. Two-page JS hash routing (`#home` / `#lane/<slug>`) shows one page shell at a time; `main.command-floor` and `aside.right-rail` are hidden on both pages. Data sources are Alfred SQLite (`/api/hq/summary`, `/api/lanes/<slug>/summary`, `/api/lanes/<slug>/tasks`) and YAML config (`/api/portfolio/lanes`).
+
+I can do confidently:
+- `switchPage('home')` / `switchPage('lane', slug)` routing model
+- Summary strip tiles: open tasks, blocked (tag-derived), active projects, content backlog (`content_tasks` non-published), Ronin posture
+- Ronin tile precedence: vault-state `freeze_on=true` → "FROZEN"; `shadow_on=true` → hidden; ronin-awareness `posture_level`; fetch failure → "unavail" — never last-known-state
+- Lane cards: sourced from `portfolio_lanes` in `batcave-lanes.yaml`; each has `alfred_area` for DB filtering and `terminal_presets` for Lane View chip row
+- Lane View protection module rules: `ronin_installed: true` → fetch `/api/ronin-awareness`; failure → "Ronin awareness unavailable"; freeze from vault-state overrides posture display
+- DB sourcing rules: `blocked` is always a tag value (`tags LIKE '%,blocked,%'`), never `status='blocked'`; table is `content_tasks`; `content_tasks` has no `area` column; DB unavailable → show `—` not `0`
+
+I'm 50/50 on:
+- Per-lane content counts (no `area` column on `content_tasks` means global count shown for all lanes)
+
+I don't know yet:
+- Real platform strip metrics (currently links + workflow state only — no live API integrations)
+
+Status: shipped (All Profit homepage + Lane View wired in v1)
+

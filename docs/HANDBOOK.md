@@ -1908,6 +1908,50 @@ wired: true            # false until verified end-to-end; manual-kind never wire
 - **Industry lanes** (`batcave-lanes.yaml` → `lanes[]`): 16 lanes describing typical client types, content profiles, outreach templates, and reporting style.
 - **Portfolio lanes** (`batcave-lanes.yaml` → `portfolio_lanes[]`): 6 operator ventures (personal-brand, getassista, youtube-engine, office-supply-store, cybersecurity-brand, research). Each has `alfred_area` for DB filtering and `terminal_presets` for Lane View quick-launch chips.
 
+### All Profit homepage (default landing)
+
+Batcave opens to the All Profit homepage (`#home`) by default. JS hash routing (`switchPage(page, slug)`) switches between `#page-home` and `#page-lane` without reload; `main.command-floor` and `aside.right-rail` are hidden while either page is active.
+
+**Summary strip** (`#ap-summary-strip`): Five stat tiles sourced from `GET /api/hq/summary`:
+- Open Tasks, Blocked (tag-derived — never `status='blocked'`), Projects (active), Content (non-published `content_tasks`)
+- Ronin tile: `GET /api/vault-state` first → `freeze_on=true` shows "FROZEN" (highest priority); `shadow_on=true` shows "◌"; otherwise `GET /api/ronin-awareness` → `posture_level`; on failure → "unavail"
+
+**Lane grid** (`#ap-lane-grid`): Populated from `GET /api/portfolio/lanes`. Each card shows lane name, type badge, Ronin badge (if `ronin_installed: true`), purpose, and per-lane stat counts (`—` if DB unavailable). "Enter Lane →" calls `switchPage('lane', slug)`.
+
+**Filters**: scope (all / personal / all-profit / getassista), type (service / store / media / cybersecurity / research), view toggle (grid / list).
+
+### Lane View
+
+`#page-lane` loads when `switchPage('lane', slug)` is called or `location.hash` matches `#lane/<slug>`. `loadLaneView(slug)` populates modules from lane config + live API data.
+
+| Module | Source |
+|---|---|
+| Identity (name, purpose, owner) | `portfolio_lanes` YAML entry |
+| Operations (task counts + task list) | `GET /api/lanes/<slug>/summary` + `GET /api/lanes/<slug>/tasks` |
+| Content counts | `GET /api/lanes/<slug>/summary` → `content_ideas` (global, `content_tasks` has no `area` column) |
+| Terminal chip row | `lane.terminal_presets[]` from YAML; chips call `sendToTerminal(cmd, false)` |
+| Protection module | `GET /api/ronin-awareness` (awareness only, not control); `GET /api/vault-state` freeze/shadow override |
+| Platform strips | Static links/labels from YAML `platforms[]`; no live metrics until real integrations exist |
+
+**Protection rules in Lane View**:
+- `ronin_installed: true` → fetch `/api/ronin-awareness`; failure → "Ronin awareness unavailable" (not stale state)
+- `ronin_installed: false` → "Ronin not configured for this lane"
+- `freeze_on: true` from vault-state → overlay "FROZEN", suppress posture display
+- `shadow_on: true` → blur protection detail
+
+### Alfred DB sourcing rules (enforced in `preview.py`)
+
+| Fact | Rule |
+|---|---|
+| Task status values | `open` \| `done` only |
+| `blocked`, `delegated` | Display tags in `tasks.tags` (comma-separated); query: `(',' \|\| COALESCE(tags,'') \|\| ',') LIKE '%,blocked,%'` |
+| Content table | `content_tasks` — not `content` |
+| Content statuses | `idea \| scripted \| filmed \| edited \| scheduled \| published` |
+| `content_tasks` area column | Does not exist — global counts only |
+| `is_deleted` filter | Required on every query (`AND is_deleted=0`) |
+| DB unavailable response | `"db_available": false`; UI shows `—`, not `0` |
+| Notion / SQLite sync | None — `content_tasks` and Notion content are independent |
+
 ### Recovery sequence
 
 If Batcave is broken or the terminal won't connect:
