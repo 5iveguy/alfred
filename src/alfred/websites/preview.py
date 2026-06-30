@@ -30,10 +30,13 @@ _VAULT_STATE_PATH  = _REPO_ROOT / "data" / "vault_state.json"
 _MAYA_LEADS_FILE   = Path("/home/admin/agents/maya_agent1.0/data/leads.json")
 _MAYA_CONFIG_FILE  = Path("/home/admin/agents/maya_agent1.0/config/business.json")
 
-_BATCAVE_YAML           = _REPO_ROOT / "data" / "config" / "batcave.yaml"
-_NOTE_ROUTING_YAML      = _REPO_ROOT / "data" / "config" / "batcave-note-routing.yaml"
-_CAPTURE_TEMPLATES_YAML = _REPO_ROOT / "data" / "config" / "batcave-capture-templates.yaml"
-_CAPTURE_DRAFTS_PATH    = _REPO_ROOT / "data" / "batcave_drafts.json"
+_BATCAVE_YAML            = _REPO_ROOT / "data" / "config" / "batcave.yaml"
+_NOTE_ROUTING_YAML       = _REPO_ROOT / "data" / "config" / "batcave-note-routing.yaml"
+_CAPTURE_TEMPLATES_YAML  = _REPO_ROOT / "data" / "config" / "batcave-capture-templates.yaml"
+_CLIENT_CATEGORIES_YAML  = _REPO_ROOT / "data" / "config" / "batcave-client-categories.yaml"
+_LANES_YAML              = _REPO_ROOT / "data" / "config" / "batcave-lanes.yaml"
+_CAPTURE_DRAFTS_PATH     = _REPO_ROOT / "data" / "batcave_drafts.json"
+_ALFRED_DB               = _REPO_ROOT / "data" / "alfred.db"
 
 # Short-lived bearer tokens issued on successful PIN unlock: token → expiry ts
 _active_tokens: dict[str, float] = {}
@@ -306,6 +309,132 @@ def _api_maya_summary() -> bytes:
 
 # ── Note routing and capture helpers ─────────────────────────────────────────
 
+def _load_client_categories() -> dict:
+    try:
+        import yaml  # noqa: PLC0415
+        if _CLIENT_CATEGORIES_YAML.exists():
+            with open(_CLIENT_CATEGORIES_YAML, encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+    except Exception:
+        pass
+    return {}
+
+
+def _load_lanes_config() -> dict:
+    try:
+        import yaml  # noqa: PLC0415
+        if _LANES_YAML.exists():
+            with open(_LANES_YAML, encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+    except Exception:
+        pass
+    return {}
+
+
+def _find_portfolio_lane(slug: str) -> "dict | None":
+    cfg = _load_lanes_config()
+    return next((l for l in cfg.get("portfolio_lanes", []) if l.get("slug") == slug), None)
+
+
+def _alfred_db_query(sql: str, params: tuple = ()) -> list:
+    """Query Alfred's SQLite DB. Returns list of row dicts. Returns [] on any error."""
+    import sqlite3  # noqa: PLC0415
+    conn = None
+    try:
+        conn = sqlite3.connect(str(_ALFRED_DB), timeout=2)
+        conn.row_factory = sqlite3.Row
+        cur = conn.execute(sql, params)
+        return [dict(row) for row in cur.fetchall()]
+    except Exception:
+        return []
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _api_hq_summary() -> bytes:
+    """Top-strip counts for All Profit homepage, sourced from Alfred DB."""
+    try:
+        open_tasks = _alfred_db_query(
+            "SELECT COUNT(*) AS n FROM tasks WHERE status='open' AND is_deleted=0"
+        )
+        blocked = _alfred_db_query(
+            "SELECT COUNT(*) AS n FROM tasks "
+            "WHERE status='open' AND is_deleted=0 "
+            "AND (',' || COALESCE(tags,'') || ',') LIKE '%,blocked,%'"
+        )
+        active_projects = _alfred_db_query(
+            "SELECT COUNT(*) AS n FROM projects WHERE status='active' AND is_deleted=0"
+        )
+        content_backlog = _alfred_db_query(
+            "SELECT COUNT(*) AS n FROM content_tasks "
+            "WHERE status NOT IN ('published') AND is_deleted=0"
+        )
+        return json.dumps({
+            "open_tasks":      open_tasks[0]["n"] if open_tasks else 0,
+            "blocked_tasks":   blocked[0]["n"] if blocked else 0,
+            "active_projects": active_projects[0]["n"] if active_projects else 0,
+            "content_backlog": content_backlog[0]["n"] if content_backlog else 0,
+            "db_available":    True,
+        }).encode()
+    except Exception:
+        return json.dumps({
+            "open_tasks": 0, "blocked_tasks": 0,
+            "active_projects": 0, "content_backlog": 0,
+            "db_available": False,
+        }).encode()
+
+
+def _api_lane_summary(slug: str) -> bytes:
+    """Per-lane task and content counts for Lane View."""
+    lane = _find_portfolio_lane(slug)
+    if not lane:
+        return json.dumps({"error": "lane not found", "db_available": False}).encode()
+    area = lane.get("alfred_area", "")
+    if not area:
+        return json.dumps({"open_tasks": 0, "blocked_tasks": 0,
+                           "content_ideas": 0, "db_available": True}).encode()
+    open_t = _alfred_db_query(
+        "SELECT COUNT(*) n FROM tasks WHERE area=? AND status='open' AND is_deleted=0",
+        (area,)
+    )
+    blocked = _alfred_db_query(
+        "SELECT COUNT(*) n FROM tasks "
+        "WHERE area=? AND status='open' AND is_deleted=0 "
+        "AND (',' || COALESCE(tags,'') || ',') LIKE '%,blocked,%'",
+        (area,)
+    )
+    ideas = _alfred_db_query(
+        "SELECT COUNT(*) n FROM content_tasks WHERE status='idea' AND is_deleted=0"
+    )
+    return json.dumps({
+        "open_tasks":    open_t[0]["n"] if open_t else 0,
+        "blocked_tasks": blocked[0]["n"] if blocked else 0,
+        "content_ideas": ideas[0]["n"] if ideas else 0,
+        "db_available":  True,
+    }).encode()
+
+
+def _api_lane_tasks(slug: str) -> bytes:
+    """Last 10 open tasks for a portfolio lane."""
+    lane = _find_portfolio_lane(slug)
+    if not lane:
+        return json.dumps({"error": "lane not found", "tasks": []}).encode()
+    area = lane.get("alfred_area", "")
+    if not area:
+        return json.dumps({"tasks": [], "db_available": True}).encode()
+    rows = _alfred_db_query(
+        "SELECT title, priority, due_date, tags FROM tasks "
+        "WHERE area=? AND status='open' AND is_deleted=0 "
+        "ORDER BY pinned DESC, created_at DESC LIMIT 10",
+        (area,)
+    )
+    return json.dumps({"tasks": rows, "db_available": True}).encode()
+
+
 def _load_note_routing() -> list:
     try:
         import yaml  # noqa: PLC0415
@@ -484,6 +613,28 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/capture/drafts":
             self._send_json(json.dumps(_load_capture_drafts()).encode())
+            return
+        if path == "/api/clients/categories":
+            self._send_json(json.dumps(_load_client_categories()).encode())
+            return
+        if path == "/api/clients/lanes":
+            cfg = _load_lanes_config()
+            self._send_json(json.dumps(cfg.get("lanes", [])).encode())
+            return
+        if path == "/api/portfolio/lanes":
+            cfg = _load_lanes_config()
+            self._send_json(json.dumps(cfg.get("portfolio_lanes", [])).encode())
+            return
+        if path == "/api/hq/summary":
+            self._send_json(_api_hq_summary())
+            return
+        if path.startswith("/api/lanes/") and path.endswith("/summary"):
+            slug = path[len("/api/lanes/"):-len("/summary")]
+            self._send_json(_api_lane_summary(slug))
+            return
+        if path.startswith("/api/lanes/") and path.endswith("/tasks"):
+            slug = path[len("/api/lanes/"):-len("/tasks")]
+            self._send_json(_api_lane_tasks(slug))
             return
         super().do_GET()
 
