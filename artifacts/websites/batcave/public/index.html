@@ -509,6 +509,133 @@
       transition: color var(--t-mid) var(--ease);
     }
 
+    /* ─── Capture section-aware editor ─── */
+    .capture-type-row { display: flex; align-items: center; gap: 0.5rem; }
+    .capture-type-select {
+      flex: 1;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-size: 0.83rem;
+      font-family: var(--mono);
+      padding: 0.45rem 0.7rem;
+      cursor: pointer;
+      outline: none;
+    }
+    .capture-type-select:focus { border-color: var(--border-accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .capture-draft-toggle {
+      padding: 0.38rem 0.7rem;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-family: var(--mono);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .capture-draft-toggle:hover { background: var(--surface-2); color: var(--text); }
+    .capture-frontmatter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .capture-fm-field { display: flex; flex-direction: column; gap: 0.12rem; min-width: 90px; flex: 1 1 110px; }
+    .capture-fm-label {
+      font-size: 0.65rem;
+      color: var(--text-faint);
+      letter-spacing: 0.07em;
+      font-family: var(--mono);
+      text-transform: uppercase;
+    }
+    .capture-fm-input {
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      color: var(--text);
+      font-size: 0.79rem;
+      font-family: var(--mono);
+      padding: 0.22rem 0.45rem;
+      outline: none;
+    }
+    .capture-fm-input:focus { border-color: var(--border-accent); }
+    .capture-sections { display: flex; flex-direction: column; gap: 0.45rem; }
+    .capture-section-block { border: 1px solid var(--border); border-radius: var(--radius-xs); overflow: hidden; }
+    .capture-section-block.section-optional { opacity: 0.72; }
+    .capture-section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.28rem 0.6rem;
+      background: var(--surface-2);
+      font-size: 0.74rem;
+      font-family: var(--mono);
+      color: var(--text-muted);
+    }
+    .capture-section-collapse {
+      background: none; border: none; color: inherit; cursor: pointer;
+      font-size: 0.83rem; padding: 0 0.15rem; opacity: 0.65;
+    }
+    .capture-section-collapse:hover { opacity: 1; }
+    .capture-section-ta {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      background: color-mix(in srgb, var(--bg) 85%, var(--surface));
+      border: none;
+      border-top: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.84rem;
+      font-family: var(--mono);
+      line-height: 1.6;
+      padding: 0.48rem 0.7rem;
+      min-height: 76px;
+      resize: vertical;
+      outline: none;
+    }
+    .capture-section-ta:focus { background: color-mix(in srgb, var(--bg) 90%, var(--accent)); }
+    .capture-actions { display: flex; flex-direction: column; gap: 0.45rem; }
+    .capture-title-input {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      color: var(--text);
+      font-size: 0.87rem;
+      font-family: var(--mono);
+      padding: 0.38rem 0.65rem;
+      outline: none;
+    }
+    .capture-title-input:focus { border-color: var(--border-accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+    .capture-action-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .capture-draft-drawer {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
+      background: var(--surface-2);
+      padding: 0.45rem 0.6rem;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .capture-draft-empty { font-size: 0.77rem; color: var(--text-faint); font-style: italic; }
+    .capture-draft-row {
+      display: flex; align-items: center; gap: 0.4rem;
+      padding: 0.22rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.77rem;
+    }
+    .capture-draft-row:last-child { border-bottom: none; }
+    .capture-draft-info { flex: 1; color: var(--text-muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .capture-draft-load, .capture-draft-del {
+      background: none; border: 1px solid var(--border); border-radius: var(--radius-xs);
+      color: var(--text-muted); font-size: 0.68rem; padding: 0.08rem 0.32rem; cursor: pointer; flex-shrink: 0;
+    }
+    .capture-draft-load:hover { background: var(--surface-3); color: var(--text); }
+    .capture-draft-del:hover { color: #e06c75; border-color: #e06c75; }
+
     /* ─── Terminal ─── */
     .terminal-row {
       display: flex;
@@ -1882,8 +2009,16 @@
             </div>
           </div>
           <div class="module-body">
+            <div class="capture-type-row">
+              <select class="capture-type-select" id="capture-note-type">
+                <option value="">Quick Capture</option>
+              </select>
+              <button class="capture-draft-toggle" id="capture-draft-toggle" type="button" title="Show drafts">Drafts</button>
+            </div>
+            <div class="capture-frontmatter-row" id="capture-frontmatter-row" style="display:none;"></div>
             <textarea class="capture-composer" id="capture-composer" placeholder="Thought, link, instruction...&#10;Choose a route to stage it."></textarea>
-            <div class="capture-routes">
+            <div class="capture-sections" id="capture-sections" style="display:none;"></div>
+            <div class="capture-routes" id="capture-quick-routes">
               
                 
                 <button class="route-btn" type="button" data-route="inbox" data-kind="feedback" data-cmd="">Save to inbox</button>
@@ -1913,6 +2048,17 @@
                 <button class="route-btn" type="button" data-route="terminal" data-kind="terminal" data-cmd="">Send to terminal</button>
                 
               
+            </div>
+            <div class="capture-actions" id="capture-actions" style="display:none;">
+              <input class="capture-title-input" id="capture-title-input" type="text" placeholder="Note title (optional)">
+              <div class="capture-action-btns">
+                <button class="route-btn" id="capture-save-note-btn" type="button">Save Note</button>
+                <button class="route-btn" id="capture-send-term-btn" type="button">To Terminal</button>
+                <button class="route-btn" id="capture-save-draft-btn" type="button">Save Draft</button>
+              </div>
+            </div>
+            <div class="capture-draft-drawer" id="capture-draft-drawer" style="display:none;">
+              <div class="capture-draft-list" id="capture-draft-list"></div>
             </div>
             <div class="capture-feedback" id="capture-feedback">Stage only — no hidden writes inside this shell.</div>
           </div>
@@ -2134,7 +2280,7 @@
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 15:53 UTC · read-only shell
+        Alfred · 2026-06-30 15:57 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -2406,8 +2552,9 @@
         }
       }
 
-      /* ── Capture routing ── */
+      /* ── Capture routing (quick mode) ── */
       document.querySelectorAll('.route-btn').forEach(btn => {
+        if (btn.id && btn.id.startsWith('capture-')) return; // section-aware buttons handled separately
         btn.addEventListener('click', function () {
           const { kind, cmd } = this.dataset;
           const text = captureComposer.value.trim();
@@ -2435,6 +2582,257 @@
           }
         });
       });
+
+      /* ── Capture section-aware editor ── */
+      let _captureNoteTypes = [];
+      let _captureCurrentType = null;
+
+      function loadNoteTypes() {
+        fetch('/api/capture/note-types')
+          .then(r => r.json())
+          .then(types => {
+            _captureNoteTypes = types || [];
+            const sel = document.getElementById('capture-note-type');
+            if (!sel) return;
+            _captureNoteTypes.forEach(nt => {
+              const opt = document.createElement('option');
+              opt.value = nt.note_type;
+              opt.textContent = nt.label;
+              sel.appendChild(opt);
+            });
+          })
+          .catch(() => {});
+      }
+
+      function onNoteTypeChange(noteType) {
+        _captureCurrentType = noteType || null;
+        const composer = document.getElementById('capture-composer');
+        const sectionsEl = document.getElementById('capture-sections');
+        const fmRow = document.getElementById('capture-frontmatter-row');
+        const quickRoutes = document.getElementById('capture-quick-routes');
+        const actionsEl = document.getElementById('capture-actions');
+
+        if (!noteType) {
+          if (composer) composer.style.display = '';
+          if (sectionsEl) { sectionsEl.style.display = 'none'; sectionsEl.innerHTML = ''; }
+          if (fmRow) { fmRow.style.display = 'none'; fmRow.innerHTML = ''; }
+          if (quickRoutes) quickRoutes.style.display = '';
+          if (actionsEl) actionsEl.style.display = 'none';
+          return;
+        }
+        const schema = _captureNoteTypes.find(n => n.note_type === noteType);
+        if (!schema) return;
+
+        if (composer) composer.style.display = 'none';
+        if (quickRoutes) quickRoutes.style.display = 'none';
+        if (sectionsEl) { sectionsEl.style.display = ''; sectionsEl.innerHTML = ''; }
+        if (actionsEl) actionsEl.style.display = '';
+
+        if (fmRow) {
+          fmRow.style.display = '';
+          fmRow.innerHTML = '';
+          const fm = schema.frontmatter || {};
+          Object.entries(fm).forEach(([key, defVal]) => {
+            if (key === 'tags') return;
+            const wrap = document.createElement('div');
+            wrap.className = 'capture-fm-field';
+            const lbl = document.createElement('div');
+            lbl.className = 'capture-fm-label';
+            lbl.textContent = key.replace(/_/g, ' ');
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'capture-fm-input';
+            inp.dataset.fmKey = key;
+            inp.value = typeof defVal === 'string' ? defVal : '';
+            inp.placeholder = key.replace(/_/g, ' ');
+            wrap.appendChild(lbl);
+            wrap.appendChild(inp);
+            fmRow.appendChild(wrap);
+          });
+        }
+
+        const required = schema.required_sections || [];
+        const optional = schema.optional_sections || [];
+        [...required, ...optional].forEach((sName, idx) => {
+          const isOpt = idx >= required.length;
+          const block = document.createElement('div');
+          block.className = 'capture-section-block' + (isOpt ? ' section-optional' : '');
+          block.dataset.section = sName;
+          const header = document.createElement('div');
+          header.className = 'capture-section-header';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = sName + (isOpt ? ' (optional)' : '');
+          const colBtn = document.createElement('button');
+          colBtn.type = 'button';
+          colBtn.className = 'capture-section-collapse';
+          colBtn.textContent = isOpt ? '+' : '−';
+          header.appendChild(nameSpan);
+          header.appendChild(colBtn);
+          const ta = document.createElement('textarea');
+          ta.className = 'capture-section-ta';
+          ta.dataset.sectionName = sName;
+          ta.placeholder = sName + '…';
+          if (isOpt) ta.style.display = 'none';
+          colBtn.addEventListener('click', () => {
+            const hidden = ta.style.display === 'none';
+            ta.style.display = hidden ? '' : 'none';
+            colBtn.textContent = hidden ? '−' : '+';
+          });
+          block.appendChild(header);
+          block.appendChild(ta);
+          if (sectionsEl) sectionsEl.appendChild(block);
+        });
+      }
+
+      function collectSections() {
+        const result = {};
+        document.querySelectorAll('.capture-section-ta').forEach(ta => {
+          result[ta.dataset.sectionName] = ta.value;
+        });
+        return result;
+      }
+
+      function collectFrontmatter() {
+        const result = {};
+        document.querySelectorAll('.capture-fm-input').forEach(inp => {
+          if (inp.value.trim()) result[inp.dataset.fmKey] = inp.value.trim();
+        });
+        return result;
+      }
+
+      function saveNote() {
+        if (!_captureCurrentType) return;
+        const titleInp = document.getElementById('capture-title-input');
+        fetch('/api/capture/notes/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            note_type: _captureCurrentType,
+            title: (titleInp && titleInp.value.trim()) || '',
+            frontmatter_fields: collectFrontmatter(),
+            sections: collectSections(),
+          }),
+        })
+        .then(r => r.json())
+        .then(data => {
+          if (captureFeedback) captureFeedback.textContent = data.ok ? ('Saved → ' + data.path) : ('Error: ' + (data.error || 'unknown'));
+        })
+        .catch(() => { if (captureFeedback) captureFeedback.textContent = 'Save failed — check server.'; });
+      }
+
+      function saveDraft() {
+        const composer = document.getElementById('capture-composer');
+        fetch('/api/capture/drafts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            note_type: _captureCurrentType || '',
+            raw_text: _captureCurrentType ? '' : (composer ? composer.value : ''),
+            frontmatter_fields: collectFrontmatter(),
+            sections: collectSections(),
+          }),
+        })
+        .then(r => r.json())
+        .then(() => {
+          if (captureFeedback) captureFeedback.textContent = 'Draft saved.';
+          loadDraftList();
+        })
+        .catch(() => {});
+      }
+
+      function loadDraftList() {
+        fetch('/api/capture/drafts')
+          .then(r => r.json())
+          .then(drafts => {
+            const list = document.getElementById('capture-draft-list');
+            if (!list) return;
+            list.innerHTML = '';
+            if (!drafts || !drafts.length) {
+              list.innerHTML = '<div class="capture-draft-empty">No drafts.</div>';
+              return;
+            }
+            drafts.forEach(d => {
+              const row = document.createElement('div');
+              row.className = 'capture-draft-row';
+              const info = document.createElement('span');
+              info.className = 'capture-draft-info';
+              info.textContent = (d.note_type || 'quick') + ' — ' + (d.updated_at || '').slice(0, 16).replace('T', ' ');
+              const loadBtn = document.createElement('button');
+              loadBtn.type = 'button';
+              loadBtn.className = 'capture-draft-load';
+              loadBtn.textContent = 'Load';
+              loadBtn.addEventListener('click', () => loadDraft(d));
+              const delBtn = document.createElement('button');
+              delBtn.type = 'button';
+              delBtn.className = 'capture-draft-del';
+              delBtn.textContent = '×';
+              delBtn.addEventListener('click', () => {
+                fetch('/api/capture/drafts/' + d.draft_id, { method: 'DELETE' }).then(() => loadDraftList()).catch(() => {});
+              });
+              row.appendChild(info);
+              row.appendChild(loadBtn);
+              row.appendChild(delBtn);
+              list.appendChild(row);
+            });
+          })
+          .catch(() => {});
+      }
+
+      function loadDraft(draft) {
+        const sel = document.getElementById('capture-note-type');
+        if (sel) {
+          sel.value = draft.note_type || '';
+          onNoteTypeChange(draft.note_type || '');
+        }
+        const titleInp = document.getElementById('capture-title-input');
+        if (titleInp && draft.title) titleInp.value = draft.title;
+        if (draft.frontmatter_fields) {
+          Object.entries(draft.frontmatter_fields).forEach(([k, v]) => {
+            const inp = document.querySelector('.capture-fm-input[data-fm-key="' + k + '"]');
+            if (inp) inp.value = v;
+          });
+        }
+        if (draft.sections) {
+          Object.entries(draft.sections).forEach(([name, text]) => {
+            const ta = document.querySelector('.capture-section-ta[data-section-name="' + CSS.escape(name) + '"]');
+            if (ta) {
+              ta.value = text;
+              if (ta.style.display === 'none') {
+                ta.style.display = '';
+                const colBtn = ta.closest('.capture-section-block')?.querySelector('.capture-section-collapse');
+                if (colBtn) colBtn.textContent = '−';
+              }
+            }
+          });
+        }
+        if (!draft.note_type && draft.raw_text) {
+          const composer = document.getElementById('capture-composer');
+          if (composer) composer.value = draft.raw_text;
+        }
+        const drawer = document.getElementById('capture-draft-drawer');
+        if (drawer) drawer.style.display = 'none';
+      }
+
+      document.getElementById('capture-note-type')?.addEventListener('change', function () {
+        onNoteTypeChange(this.value);
+      });
+      document.getElementById('capture-save-note-btn')?.addEventListener('click', saveNote);
+      document.getElementById('capture-send-term-btn')?.addEventListener('click', () => {
+        const sections = collectSections();
+        const text = Object.entries(sections).filter(([,v]) => v.trim()).map(([k, v]) => '## ' + k + '\n' + v).join('\n\n');
+        if (text) { sendToTerminal(text, false); if (captureFeedback) captureFeedback.textContent = 'Sent to terminal.'; }
+        else if (captureFeedback) captureFeedback.textContent = 'Fill at least one section first.';
+      });
+      document.getElementById('capture-save-draft-btn')?.addEventListener('click', saveDraft);
+      document.getElementById('capture-draft-toggle')?.addEventListener('click', () => {
+        const drawer = document.getElementById('capture-draft-drawer');
+        if (!drawer) return;
+        const shown = drawer.style.display !== 'none';
+        drawer.style.display = shown ? 'none' : '';
+        if (!shown) loadDraftList();
+      });
+
+      loadNoteTypes();
 
       /* ── Button → terminal ── */
       document.querySelectorAll(
