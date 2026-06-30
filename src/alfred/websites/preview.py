@@ -149,17 +149,24 @@ def _ws_send(conn, data: bytes, opcode: int = 0x2) -> None:
 
 # ── PTY terminal session ──────────────────────────────────────────────────────
 
-def _run_terminal_session(conn) -> None:
+from alfred.websites.terminal_sessions import _SESSION_MANAGER as _SESSIONS, TerminalSession  # noqa: E402
+
+
+def _spawn_new_session(
+    name: str | None = None,
+    source_template: str = "",
+) -> "TerminalSession | None":
+    """Fork a new PTY session, register it, and return the TerminalSession.
+
+    Returns None if the pty module is unavailable or if the session limit
+    is reached.
     """
-    Spawn a real PTY bash session in the Alfred repo root.
-    Relay raw bytes between the WebSocket socket and the PTY until either side closes.
-    Runs in its own thread (via ThreadingHTTPServer).
-    """
+    if _SESSIONS.at_capacity():
+        return None
     try:
-        import pty
+        import pty  # noqa: PLC0415
     except ImportError:
-        _ws_send(conn, b"Error: pty module unavailable on this platform.\r\n")
-        return
+        return None
 
     pid, fd = pty.fork()
     if pid == 0:
@@ -171,6 +178,19 @@ def _run_terminal_session(conn) -> None:
         os.execvpe(launcher[0], launcher, env)
         sys.exit(1)
 
+    session = _SESSIONS.register(pid, fd, name=name, source_template=source_template)
+    return session
+
+
+def _run_terminal_session_for(conn, session: "TerminalSession") -> None:
+    """
+    Relay raw bytes between the WebSocket socket and a live PTY session.
+    Supports reattach: if the WS disconnected but the PTY is still alive,
+    a new WS connection calls this function again on the same session.
+    Runs in its own thread (via ThreadingHTTPServer).
+    """
+    fd = session.fd
+    _SESSIONS.set_ws_active(session.session_id, True)
     stop = threading.Event()
 
     def pty_to_ws() -> None:
@@ -186,6 +206,7 @@ def _run_terminal_session(conn) -> None:
                         break
         finally:
             stop.set()
+            _SESSIONS.mark_exited(session.session_id, 0)
             try:
                 conn.close()
             except Exception:
@@ -206,14 +227,7 @@ def _run_terminal_session(conn) -> None:
                     break
     finally:
         stop.set()
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except Exception:
-            pass
-        try:
-            os.close(fd)
-        except Exception:
-            pass
+        _SESSIONS.set_ws_active(session.session_id, False)
         reader.join(timeout=2)
 
 
@@ -315,6 +329,16 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
             from alfred.websites.auth import get_auth_status  # noqa: PLC0415
             self._send_json(json.dumps(get_auth_status()).encode())
             return
+        if path == "/api/terminals":
+            _SESSIONS.prune_dead()
+            self._send_json(json.dumps(_SESSIONS.list_sessions()).encode())
+            return
+        if path.startswith("/api/terminals/") and path.endswith("/status"):
+            sid = path[len("/api/terminals/"):-len("/status")]
+            s = _SESSIONS.get(sid)
+            body = s.to_dict() if s else {"error": "not found"}
+            self._send_json(json.dumps(body).encode())
+            return
         super().do_GET()
 
     def do_POST(self) -> None:
@@ -345,6 +369,30 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
                 result["session_token"] = _issue_token()
             self._send_json(json.dumps(result).encode())
             return
+        if path == "/api/terminals/create":
+            name = body.get("name")
+            tmpl = body.get("source_template", "")
+            bc_cfg = _load_batcave_config()
+            max_t = bc_cfg.get("batcave", {}).get("terminal", {}).get("session", {}).get("max_terminals", 8)
+            if _SESSIONS.count_active() >= max_t:
+                self._send_json(json.dumps({"error": "max_sessions_reached"}).encode())
+                return
+            session = _spawn_new_session(name=name, source_template=tmpl)
+            if session:
+                self._send_json(json.dumps(session.to_dict()).encode())
+            else:
+                self._send_json(json.dumps({"error": "spawn_failed"}).encode())
+            return
+        if path.startswith("/api/terminals/") and path.endswith("/rename"):
+            sid = path[len("/api/terminals/"):-len("/rename")]
+            ok = _SESSIONS.rename(sid, body.get("name", ""))
+            self._send_json(json.dumps({"ok": ok}).encode())
+            return
+        if path.startswith("/api/terminals/") and path.endswith("/kill"):
+            sid = path[len("/api/terminals/"):-len("/kill")]
+            ok = _SESSIONS.kill(sid)
+            self._send_json(json.dumps({"ok": ok}).encode())
+            return
         self.send_error(404)
 
     def _send_json(self, body: bytes) -> None:
@@ -356,17 +404,24 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _upgrade_to_terminal(self) -> None:
+        from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
+
         # PIN gate check
         bc_cfg = _load_batcave_config()
         require_pin = bc_cfg.get("batcave", {}).get("terminal", {}).get("auth", {}).get("require_pin", False)
         if require_pin:
-            from urllib.parse import parse_qs, urlparse  # noqa: PLC0415
             qs = parse_qs(urlparse(self.path).query)
             token = (qs.get("token") or [""])[0]
             if not _validate_token(token):
                 self.send_error(401, "PIN gate: valid session token required")
                 return
 
+        # Parse optional session_id from /ws/terminal/<session_id>
+        raw_path = urlparse(self.path).path.rstrip("/")
+        prefix = "/ws/terminal/"
+        session_id = raw_path[len(prefix):] if raw_path.startswith(prefix) else None
+
+        # Complete WebSocket handshake
         key = self.headers.get("Sec-WebSocket-Key", "")
         self.send_response(101, "Switching Protocols")
         self.send_header("Upgrade", "websocket")
@@ -374,7 +429,24 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", _ws_accept(key))
         self.end_headers()
         self.wfile.flush()
-        _run_terminal_session(self.connection)
+
+        if session_id:
+            session = _SESSIONS.get(session_id)
+            if session and session.is_alive():
+                _run_terminal_session_for(self.connection, session)
+            else:
+                _ws_send(self.connection, b"\r\n\x1b[31m[session not found or dead]\x1b[0m\r\n")
+        else:
+            # Create new session
+            max_t = bc_cfg.get("batcave", {}).get("terminal", {}).get("session", {}).get("max_terminals", 8)
+            if _SESSIONS.count_active() >= max_t:
+                _ws_send(self.connection, b"\r\n\x1b[31m[max terminal sessions reached]\x1b[0m\r\n")
+                return
+            session = _spawn_new_session()
+            if session:
+                _run_terminal_session_for(self.connection, session)
+            else:
+                _ws_send(self.connection, b"\r\n\x1b[31m[failed to spawn terminal session]\x1b[0m\r\n")
 
     def log_message(self, fmt: str, *args: object) -> None:  # type: ignore[override]
         pass
