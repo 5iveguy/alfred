@@ -635,6 +635,18 @@
     }
     .capture-draft-load:hover { background: var(--surface-3); color: var(--text); }
     .capture-draft-del:hover { color: #e06c75; border-color: #e06c75; }
+    .capture-alfred-btn { border-color: var(--accent-cyan); color: var(--accent-cyan); }
+    .capture-alfred-btn:hover { background: rgba(126,200,227,0.1); }
+    .capture-cmd-preview {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--accent-cyan);
+      background: rgba(126,200,227,0.06);
+      border: 1px solid rgba(126,200,227,0.18);
+      border-radius: var(--radius-xs);
+      padding: 0.3rem 0.6rem;
+      word-break: break-all;
+    }
 
     /* ─── Terminal ─── */
     .terminal-row {
@@ -2054,8 +2066,10 @@
               <div class="capture-action-btns">
                 <button class="route-btn" id="capture-save-note-btn" type="button">Save Note</button>
                 <button class="route-btn" id="capture-send-term-btn" type="button">To Terminal</button>
+                <button class="route-btn capture-alfred-btn" id="capture-run-alfred-btn" type="button" style="display:none;">Run Alfred ↗</button>
                 <button class="route-btn" id="capture-save-draft-btn" type="button">Save Draft</button>
               </div>
+              <div class="capture-cmd-preview" id="capture-cmd-preview" style="display:none;"></div>
             </div>
             <div class="capture-draft-drawer" id="capture-draft-drawer" style="display:none;">
               <div class="capture-draft-list" id="capture-draft-list"></div>
@@ -2280,7 +2294,7 @@
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 15:57 UTC · read-only shell
+        Alfred · 2026-06-30 16:00 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -2586,22 +2600,51 @@
       /* ── Capture section-aware editor ── */
       let _captureNoteTypes = [];
       let _captureCurrentType = null;
+      let _captureTemplates = {};
+
+      function buildCommand(template, fieldValues) {
+        if (!template || !template.cmd_template) return null;
+        let cmd = template.cmd_template;
+        const fields = template.fields || [];
+        for (const f of fields) {
+          const val = (fieldValues[f.key] || '').trim();
+          if (f.required && !val) return null;
+          if (val && f.alfred_flag) {
+            cmd += ' ' + f.alfred_flag + ' "' + val.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+          }
+        }
+        return cmd;
+      }
+
+      function _updateCmdPreview() {
+        const tmpl = _captureCurrentType && _captureTemplates[_captureCurrentType];
+        if (!tmpl || tmpl.kind !== 'alfred' || !tmpl.wired) return;
+        const cmd = buildCommand(tmpl, collectFrontmatter());
+        const preview = document.getElementById('capture-cmd-preview');
+        if (preview) {
+          if (cmd) { preview.textContent = '$ ' + cmd; preview.style.display = ''; }
+          else { preview.textContent = ''; preview.style.display = 'none'; }
+        }
+      }
 
       function loadNoteTypes() {
-        fetch('/api/capture/note-types')
-          .then(r => r.json())
-          .then(types => {
-            _captureNoteTypes = types || [];
-            const sel = document.getElementById('capture-note-type');
-            if (!sel) return;
-            _captureNoteTypes.forEach(nt => {
-              const opt = document.createElement('option');
-              opt.value = nt.note_type;
-              opt.textContent = nt.label;
-              sel.appendChild(opt);
-            });
-          })
-          .catch(() => {});
+        Promise.all([
+          fetch('/api/capture/note-types').then(r => r.json()),
+          fetch('/api/capture/templates').then(r => r.json()),
+        ])
+        .then(([types, templates]) => {
+          _captureNoteTypes = types || [];
+          (templates || []).forEach(t => { _captureTemplates[t.note_type] = t; });
+          const sel = document.getElementById('capture-note-type');
+          if (!sel) return;
+          _captureNoteTypes.forEach(nt => {
+            const opt = document.createElement('option');
+            opt.value = nt.note_type;
+            opt.textContent = nt.label;
+            sel.appendChild(opt);
+          });
+        })
+        .catch(() => {});
       }
 
       function onNoteTypeChange(noteType) {
@@ -2682,6 +2725,19 @@
           block.appendChild(ta);
           if (sectionsEl) sectionsEl.appendChild(block);
         });
+
+        // Show/hide alfred command button and live preview
+        const tmpl = _captureTemplates[noteType];
+        const alfredBtn = document.getElementById('capture-run-alfred-btn');
+        const cmdPreview = document.getElementById('capture-cmd-preview');
+        if (alfredBtn) alfredBtn.style.display = (tmpl && tmpl.kind === 'alfred' && tmpl.wired) ? '' : 'none';
+        if (cmdPreview) cmdPreview.style.display = 'none';
+
+        // Live-update cmd preview as frontmatter fields change
+        if (fmRow && tmpl && tmpl.kind === 'alfred' && tmpl.wired) {
+          fmRow.addEventListener('input', _updateCmdPreview);
+          _updateCmdPreview();
+        }
       }
 
       function collectSections() {
@@ -2817,6 +2873,17 @@
         onNoteTypeChange(this.value);
       });
       document.getElementById('capture-save-note-btn')?.addEventListener('click', saveNote);
+      document.getElementById('capture-run-alfred-btn')?.addEventListener('click', () => {
+        const tmpl = _captureCurrentType && _captureTemplates[_captureCurrentType];
+        if (!tmpl || tmpl.kind !== 'alfred' || !tmpl.wired) return;
+        const cmd = buildCommand(tmpl, collectFrontmatter());
+        if (cmd) {
+          sendToTerminal(cmd, false);
+          if (captureFeedback) captureFeedback.textContent = 'Prefilled in terminal → ' + cmd;
+        } else {
+          if (captureFeedback) captureFeedback.textContent = 'Fill required fields before running.';
+        }
+      });
       document.getElementById('capture-send-term-btn')?.addEventListener('click', () => {
         const sections = collectSections();
         const text = Object.entries(sections).filter(([,v]) => v.trim()).map(([k, v]) => '## ' + k + '\n' + v).join('\n\n');
