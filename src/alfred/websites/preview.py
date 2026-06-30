@@ -443,20 +443,20 @@ def _api_lane_summary(slug: str) -> bytes:
 
 
 def _api_lane_tasks(slug: str) -> bytes:
-    """Last 10 open tasks for a portfolio lane."""
+    """Last 10 open tasks for a portfolio lane. Returns JSON array."""
     lane = _find_portfolio_lane(slug)
     if not lane:
-        return json.dumps({"error": "lane not found", "tasks": []}).encode()
+        return json.dumps([]).encode()
     area = lane.get("alfred_area", "")
     if not area:
-        return json.dumps({"tasks": [], "db_available": True}).encode()
+        return json.dumps([]).encode()
     rows = _alfred_db_query(
         "SELECT title, priority, due_date, tags FROM tasks "
         "WHERE area=? AND status='open' AND is_deleted=0 "
         "ORDER BY pinned DESC, created_at DESC LIMIT 10",
         (area,)
     )
-    return json.dumps({"tasks": rows, "db_available": True}).encode()
+    return json.dumps(rows).encode()
 
 
 def _load_note_routing() -> list:
