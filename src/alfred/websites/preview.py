@@ -30,7 +30,10 @@ _VAULT_STATE_PATH  = _REPO_ROOT / "data" / "vault_state.json"
 _MAYA_LEADS_FILE   = Path("/home/admin/agents/maya_agent1.0/data/leads.json")
 _MAYA_CONFIG_FILE  = Path("/home/admin/agents/maya_agent1.0/config/business.json")
 
-_BATCAVE_YAML      = _REPO_ROOT / "data" / "config" / "batcave.yaml"
+_BATCAVE_YAML           = _REPO_ROOT / "data" / "config" / "batcave.yaml"
+_NOTE_ROUTING_YAML      = _REPO_ROOT / "data" / "config" / "batcave-note-routing.yaml"
+_CAPTURE_TEMPLATES_YAML = _REPO_ROOT / "data" / "config" / "batcave-capture-templates.yaml"
+_CAPTURE_DRAFTS_PATH    = _REPO_ROOT / "data" / "batcave_drafts.json"
 
 # Short-lived bearer tokens issued on successful PIN unlock: token → expiry ts
 _active_tokens: dict[str, float] = {}
@@ -301,6 +304,140 @@ def _api_maya_summary() -> bytes:
     return json.dumps(summary).encode()
 
 
+# ── Note routing and capture helpers ─────────────────────────────────────────
+
+def _load_note_routing() -> list:
+    try:
+        import yaml  # noqa: PLC0415
+        if _NOTE_ROUTING_YAML.exists():
+            with open(_NOTE_ROUTING_YAML, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            return data.get("note_types", [])
+    except Exception:
+        pass
+    return []
+
+
+def _load_capture_templates() -> list:
+    try:
+        import yaml  # noqa: PLC0415
+        if _CAPTURE_TEMPLATES_YAML.exists():
+            with open(_CAPTURE_TEMPLATES_YAML, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            return data.get("templates", [])
+    except Exception:
+        pass
+    return []
+
+
+def _load_capture_drafts() -> list:
+    try:
+        if _CAPTURE_DRAFTS_PATH.exists():
+            with open(_CAPTURE_DRAFTS_PATH, encoding="utf-8") as f:
+                return json.load(f)
+    except Exception:
+        pass
+    return []
+
+
+def _save_capture_drafts(drafts: list) -> None:
+    _CAPTURE_DRAFTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(_CAPTURE_DRAFTS_PATH, "w", encoding="utf-8") as f:
+        json.dump(drafts, f, indent=2)
+
+
+def _render_note_markdown(note_type: str, title: str, frontmatter_fields: dict, sections: dict) -> str:
+    """Produce a markdown note with YAML frontmatter and H2 section headers."""
+    import yaml  # noqa: PLC0415
+    fm = {"note_type": note_type, "title": title}
+    fm.update(frontmatter_fields)
+    fm_text = yaml.safe_dump(fm, default_flow_style=False, allow_unicode=True).rstrip()
+    lines = [f"---\n{fm_text}\n---", f"", f"# {title}", ""]
+    for section_name, content in sections.items():
+        lines.append(f"## {section_name}")
+        lines.append("")
+        if content and content.strip():
+            lines.append(content.strip())
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _resolve_note_destination(note_type: str) -> "Path | None":
+    """Return the absolute output path for a note_type based on routing config."""
+    routing = _load_note_routing()
+    entry = next((r for r in routing if r.get("note_type") == note_type), None)
+    if not entry:
+        return None
+    bc_cfg = _load_batcave_config()
+    obs_root = bc_cfg.get("batcave", {}).get("capture", {}).get("obsidian_root", "")
+    fallback = _REPO_ROOT / bc_cfg.get("batcave", {}).get("capture", {}).get("output_root", "data/imports/notesinbox")
+    dest_folder = entry.get("destination_folder", "00-Inbox/Untriaged")
+    if obs_root and Path(obs_root).exists():
+        return Path(obs_root) / dest_folder
+    return fallback / dest_folder
+
+
+def _api_save_note(body: dict) -> bytes:
+    """Save a structured note to the resolved destination folder."""
+    from datetime import datetime, timezone  # noqa: PLC0415
+    note_type    = body.get("note_type", "quick_capture")
+    title        = (body.get("title") or "untitled").strip()
+    fm_fields    = body.get("frontmatter_fields", {})
+    sections     = body.get("sections", {})
+
+    dest_dir = _resolve_note_destination(note_type)
+    if dest_dir is None:
+        return json.dumps({"ok": False, "error": f"unknown note_type: {note_type}"}).encode()
+
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        safe_title = "".join(c if c.isalnum() or c in " -_" else "-" for c in title)[:60].strip("-")
+        filename = f"{ts}-{safe_title}.md"
+        filepath = dest_dir / filename
+        content = _render_note_markdown(note_type, title, fm_fields, sections)
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(content)
+        return json.dumps({"ok": True, "path": str(filepath), "note_type": note_type}).encode()
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)}).encode()
+
+
+def _api_upsert_draft(body: dict) -> bytes:
+    from datetime import datetime, timezone  # noqa: PLC0415
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    drafts = _load_capture_drafts()
+    draft_id = body.get("draft_id") or uuid.uuid4().hex[:8]
+    existing = next((d for d in drafts if d.get("draft_id") == draft_id), None)
+    draft = {
+        "draft_id":      draft_id,
+        "note_type":     body.get("note_type", ""),
+        "template_slug": body.get("template_slug", ""),
+        "title":         body.get("title", ""),
+        "frontmatter_fields": body.get("frontmatter_fields", {}),
+        "sections":      body.get("sections", {}),
+        "raw_text":      body.get("raw_text", ""),
+        "target":        body.get("target", "note"),
+        "created_at":    existing.get("created_at") if existing else now,
+        "updated_at":    now,
+    }
+    if existing:
+        idx = next(i for i, d in enumerate(drafts) if d["draft_id"] == draft_id)
+        drafts[idx] = draft
+    else:
+        drafts.append(draft)
+    _save_capture_drafts(drafts)
+    return json.dumps({"ok": True, "draft_id": draft_id}).encode()
+
+
+def _api_delete_draft(draft_id: str) -> bytes:
+    drafts = _load_capture_drafts()
+    before = len(drafts)
+    drafts = [d for d in drafts if d.get("draft_id") != draft_id]
+    _save_capture_drafts(drafts)
+    return json.dumps({"ok": before != len(drafts)}).encode()
+
+
 # ── HTTP handler ──────────────────────────────────────────────────────────────
 
 class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
@@ -336,8 +473,17 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
         if path.startswith("/api/terminals/") and path.endswith("/status"):
             sid = path[len("/api/terminals/"):-len("/status")]
             s = _SESSIONS.get(sid)
-            body = s.to_dict() if s else {"error": "not found"}
-            self._send_json(json.dumps(body).encode())
+            resp = s.to_dict() if s else {"error": "not found"}
+            self._send_json(json.dumps(resp).encode())
+            return
+        if path == "/api/capture/note-types":
+            self._send_json(json.dumps(_load_note_routing()).encode())
+            return
+        if path == "/api/capture/templates":
+            self._send_json(json.dumps(_load_capture_templates()).encode())
+            return
+        if path == "/api/capture/drafts":
+            self._send_json(json.dumps(_load_capture_drafts()).encode())
             return
         super().do_GET()
 
@@ -392,6 +538,20 @@ class _BatcaveHandler(http.server.SimpleHTTPRequestHandler):
             sid = path[len("/api/terminals/"):-len("/kill")]
             ok = _SESSIONS.kill(sid)
             self._send_json(json.dumps({"ok": ok}).encode())
+            return
+        if path == "/api/capture/notes/save":
+            self._send_json(_api_save_note(body))
+            return
+        if path == "/api/capture/drafts":
+            self._send_json(_api_upsert_draft(body))
+            return
+        self.send_error(404)
+
+    def do_DELETE(self) -> None:
+        path = self.path.split("?")[0]
+        if path.startswith("/api/capture/drafts/"):
+            draft_id = path[len("/api/capture/drafts/"):]
+            self._send_json(_api_delete_draft(draft_id))
             return
         self.send_error(404)
 
