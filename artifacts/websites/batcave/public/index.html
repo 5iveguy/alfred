@@ -2517,6 +2517,7 @@
         <div class="ap-stat-tile" id="stat-tile-blocked"><span class="ap-stat-label">Blocked</span><span class="ap-stat-val" id="stat-blocked">—</span></div>
         <div class="ap-stat-tile" id="stat-tile-projects"><span class="ap-stat-label">Projects</span><span class="ap-stat-val" id="stat-projects">—</span></div>
         <div class="ap-stat-tile" id="stat-tile-content"><span class="ap-stat-label">Content</span><span class="ap-stat-val" id="stat-content">—</span></div>
+        <div class="ap-stat-tile" id="stat-tile-ronin"><span class="ap-stat-label">Ronin</span><span class="ap-stat-val" id="stat-ronin">—</span></div>
       </div>
       <div class="ap-controls">
         <div class="ap-filters" id="ap-filters">
@@ -2601,7 +2602,7 @@
       <div class="footer-toggles" id="footer-toggles"></div>
       <div class="footer-meta">
         <button class="reset-band-btn" id="reset-band" type="button" aria-label="Reset panel layout">Reset panels</button>
-        Alfred · 2026-06-30 16:10 UTC · read-only shell
+        Alfred · 2026-06-30 16:15 UTC · read-only shell
       </div>
     </footer>
   </div>
@@ -3289,19 +3290,34 @@
         } else {
           applyLaneFilters();
         }
-        // Summary strip counts (wired in Commit 14 with live data)
+        // Summary strip: DB counts
         fetch('/api/hq/summary')
           .then(r => r.json())
           .then(d => {
             const unavail = d.db_available === false;
             const mark = unavail ? '—' : null;
-            const el = id => document.getElementById(id);
+            const el = s => document.getElementById(s);
             if (el('stat-open-tasks'))  el('stat-open-tasks').textContent  = mark !== null ? mark : d.open_tasks;
             if (el('stat-blocked'))     el('stat-blocked').textContent     = mark !== null ? mark : d.blocked_tasks;
             if (el('stat-projects'))    el('stat-projects').textContent    = mark !== null ? mark : d.active_projects;
             if (el('stat-content'))     el('stat-content').textContent     = mark !== null ? mark : d.content_backlog;
           })
           .catch(() => {});
+
+        // Summary strip: Ronin tile with vault-state override
+        fetch('/api/vault-state')
+          .then(r => r.json())
+          .then(vs => {
+            const roninEl = document.getElementById('stat-ronin');
+            if (!roninEl) return;
+            if (vs.freeze_on) { roninEl.textContent = 'FROZEN'; roninEl.style.color = '#e5c07b'; return; }
+            if (vs.shadow_on) { roninEl.textContent = '◌'; return; }
+            fetch('/api/ronin-awareness')
+              .then(r => r.json())
+              .then(ra => { roninEl.textContent = ra.posture_level || '—'; })
+              .catch(() => { roninEl.textContent = 'unavail'; });
+          })
+          .catch(() => { const el = document.getElementById('stat-ronin'); if (el) el.textContent = 'unavail'; });
       }
 
       function loadLaneView(slug) {
